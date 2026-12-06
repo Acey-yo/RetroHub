@@ -195,16 +195,19 @@ done
 rm -f /tmp/core.zip
 
 if [ ! -d /usr/share/libretro/info ] && [ ! -d "$DATA/retroarch/info" ]; then
+  mkdir -p "$DATA/retroarch"
   curl -fsSL -o /tmp/info.zip "$BUILDBOT/assets/frontend/info.zip" && unzip -o -q /tmp/info.zip -d "$DATA/retroarch/info" || warn "Core-Infos nicht geladen"
 fi
 if [ "${SKIP_ASSETS:-0}" != "1" ]; then
   if [ ! -d "$DATA/retroarch/assets/ozone" ]; then
     log "RetroArch-Menügrafik laden (einmalig, ca. 100 MB)"
+    mkdir -p "$DATA/retroarch"
     curl -fsSL -o /tmp/assets.zip "$BUILDBOT/assets/frontend/assets.zip" \
       && unzip -o -q /tmp/assets.zip -d "$DATA/retroarch/assets" || warn "Menügrafik nicht geladen (RetroArch nutzt dann das schlichte Menü)"
   fi
   if [ ! -d "$DATA/retroarch/shaders/shaders_slang" ]; then
     log "Bildfilter (Shader) laden"
+    mkdir -p "$DATA/retroarch/shaders"
     curl -fsSL -o /tmp/shaders.zip "$BUILDBOT/assets/frontend/shaders_slang.zip" \
       && unzip -o -q /tmp/shaders.zip -d "$DATA/retroarch/shaders/shaders_slang" || warn "Shader nicht geladen"
   fi
