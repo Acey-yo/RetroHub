@@ -21,7 +21,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      # Android SDK ist auf den GitHub-Runnern vorinstalliert (ANDROID_HOME)
       - name: APK bauen
         working-directory: tvapp
         run: |
