@@ -3,7 +3,6 @@ package de.retrohub.tv;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Context;
 import android.os.Looper;
@@ -17,8 +16,6 @@ import androidx.leanback.widget.VerticalGridView;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.limelight.R;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -30,14 +27,20 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowLooper;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Startseite mit einem kleinen Test-Server: Laden, Raster, Navigation, A–Z, Suche, Menü, Favorit.
@@ -55,26 +58,56 @@ public class LauncherActivityTest {
             "1080 Snowboarding",
     };
 
-    private HttpServer server;
+    private ServerSocket server;
+    private Thread serverThread;
     private final List<String> requests = new CopyOnWriteArrayList<>();
 
     @Before
     public void startServer() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", this::handle);
-        server.start();
+        server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+        serverThread = new Thread(() -> {
+            while (!server.isClosed()) {
+                try (Socket s = server.accept()) {
+                    serve(s);
+                } catch (IOException ignored) {
+                    // Server beendet oder Verbindung abgebrochen
+                }
+            }
+        }, "test-http");
+        serverThread.setDaemon(true);
+        serverThread.start();
         Context ctx = ApplicationProvider.getApplicationContext();
-        Prefs.setServer(ctx, "http://127.0.0.1:" + server.getAddress().getPort());
+        Prefs.setServer(ctx, "http://127.0.0.1:" + server.getLocalPort());
     }
 
     @After
-    public void stopServer() {
-        server.stop(0);
+    public void stopServer() throws IOException {
+        server.close();
     }
 
-    private void handle(HttpExchange ex) throws IOException {
-        String path = ex.getRequestURI().getPath();
-        requests.add(ex.getRequestMethod() + " " + path);
+    /** Minimaler HTTP/1.1-Server: eine Anfrage pro Verbindung. */
+    private void serve(Socket sock) throws IOException {
+        BufferedReader in = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+        String line = in.readLine();
+        if (line == null) {
+            return;
+        }
+        String[] parts = line.split(" ");
+        String method = parts[0];
+        String path = parts.length > 1 ? parts[1].split("\\?")[0] : "/";
+        int length = 0;
+        String h;
+        while ((h = in.readLine()) != null && !h.isEmpty()) {
+            if (h.toLowerCase().startsWith("content-length:")) {
+                length = Integer.parseInt(h.substring(15).trim());
+            }
+        }
+        for (int i = 0; i < length; i++) {
+            if (in.read() < 0) {
+                break;
+            }
+        }
+        requests.add(method + " " + path);
         String body;
         int code = 200;
         try {
@@ -90,14 +123,14 @@ public class LauncherActivityTest {
             }
         } catch (Exception e) {
             code = 500;
-            body = "{\"detail\":\"" + e + "\"}";
+            body = "{\"detail\":\"Fehler\"}";
         }
         byte[] data = body.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().add("Content-Type", "application/json");
-        ex.sendResponseHeaders(code, data.length);
-        try (OutputStream out = ex.getResponseBody()) {
-            out.write(data);
-        }
+        OutputStream out = sock.getOutputStream();
+        out.write(("HTTP/1.1 " + code + (code == 200 ? " OK" : " Error") + "\r\nContent-Type: application/json\r\n"
+                + "Content-Length: " + data.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(data);
+        out.flush();
     }
 
     private static JSONObject library() throws Exception {
@@ -121,7 +154,8 @@ public class LauncherActivityTest {
     }
 
     private static void idle(long ms) {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms));
+        ShadowLooper looper = Shadow.extract(Looper.getMainLooper());
+        looper.idleFor(ms, TimeUnit.MILLISECONDS);
     }
 
     private static void waitFor(java.util.function.BooleanSupplier cond, String what) throws InterruptedException {
