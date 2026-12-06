@@ -35,3 +35,6 @@ else
 fi
 RETROHUB_REPO='$REPO' bash /opt/retrohub/server/install.sh
 "
+echo
+echo "==> RetroHub $(pct exec "$CTID" -- cat /opt/retrohub/VERSION) ist installiert."
+echo "    Nächstes Mal reicht:  pct exec $CTID -- retrohub-update"

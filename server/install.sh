@@ -33,6 +33,26 @@ die()  { printf '\033[1;31mFehler: %s\033[0m\n' "$*" >&2; exit 1; }
 
 export DEBIAN_FRONTEND=noninteractive
 
+# ---------------------------------------------------------------- Update-Befehl
+# Ganz am Anfang, damit er auch nach einem abgebrochenen Lauf vorhanden ist
+cat > /usr/local/bin/retrohub-update <<'UPD'
+#!/usr/bin/env bash
+# RetroHub aktualisieren: neuesten Stand von GitHub holen und Installer erneut ausführen
+set -euo pipefail
+cd /opt/retrohub
+if [ -d .git ]; then
+  branch=$(git rev-parse --abbrev-ref HEAD)
+  git fetch --depth 1 origin "$branch"
+  git reset --hard "origin/$branch"
+else
+  echo "Kein Git-Checkout unter /opt/retrohub – nur der Installer läuft erneut." >&2
+fi
+exec bash /opt/retrohub/server/install.sh
+UPD
+chmod 755 /usr/local/bin/retrohub-update
+# auch unter /usr/bin, falls /usr/local/bin bei "pct exec" nicht im Suchpfad liegt
+ln -sf /usr/local/bin/retrohub-update /usr/bin/retrohub-update
+
 # ---------------------------------------------------------------- Pakete
 log "Pakete installieren"
 apt-get update
@@ -206,22 +226,6 @@ for f in retrohub-tv.apk retrohub-esp32-olimex-poe.bin retrohub-esp32-wt32-eth01
 done
 chown -R "$USER_NAME:$USER_NAME" "$DATA"
 
-# ---------------------------------------------------------------- Update-Befehl
-cat > /usr/local/bin/retrohub-update <<'UPD'
-#!/usr/bin/env bash
-# RetroHub aktualisieren: neuesten Stand von GitHub holen und Installer erneut ausführen
-set -euo pipefail
-cd /opt/retrohub
-if [ -d .git ]; then
-  branch=$(git rev-parse --abbrev-ref HEAD)
-  git fetch --depth 1 origin "$branch"
-  git reset --hard "origin/$branch"
-else
-  echo "Kein Git-Checkout unter /opt/retrohub – nur der Installer läuft erneut." >&2
-fi
-exec bash /opt/retrohub/server/install.sh
-UPD
-chmod 755 /usr/local/bin/retrohub-update
 
 # ---------------------------------------------------------------- Dienste
 log "Dienste einrichten"
