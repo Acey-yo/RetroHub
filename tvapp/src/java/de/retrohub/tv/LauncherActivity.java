@@ -16,6 +16,7 @@ import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -29,6 +30,7 @@ import android.widget.TextView;
 
 import androidx.leanback.widget.BaseGridView;
 import androidx.leanback.widget.VerticalGridView;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.limelight.PcView;
 import com.limelight.R;
@@ -140,6 +142,7 @@ public class LauncherActivity extends Activity
     private Game pendingBackdrop;
     private String pendingTab;
     private int lift;
+    private boolean gridFocusPending;
 
     // ------------------------------------------------------------------ Lebenszyklus
     @Override
@@ -555,17 +558,6 @@ public class LauncherActivity extends Activity
         chip.setText(label);
         chip.setTag(key);
         chip.setTypeface(Fonts.bold());
-        chip.setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override
-            public void onFocusChange(View v, boolean hasFocus) {
-                if (hasFocus) {
-                    // beim Darüberfahren umschalten, kurz verzögert damit schnelles Wandern flüssig bleibt
-                    pendingTab = key;
-                    ui.removeCallbacks(tabTask);
-                    ui.postDelayed(tabTask, 170);
-                }
-            }
-        });
         chip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -662,6 +654,14 @@ public class LauncherActivity extends Activity
         computeLetters(alphabetical);
 
         if (out.isEmpty()) {
+            View f = focusedView();
+            if (gridHadFocus || f == null || f == grid || f == rail) {
+                if (!query.isEmpty()) {
+                    search.requestFocus();
+                } else {
+                    focusActiveChip();
+                }
+            }
             if (!query.isEmpty()) {
                 showEmpty(getString(R.string.rh_empty_search, query));
             } else if (TAB_FAV.equals(tab)) {
@@ -917,13 +917,32 @@ public class LauncherActivity extends Activity
         }
         int sel = grid.getSelectedPosition();
         if (sel < 0 || sel >= shown.size()) {
+            sel = 0;
             grid.setSelectedPosition(0);
         }
-        if (!grid.requestFocus()) {
-            ui.post(new Runnable() {
+        RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(sel);
+        if (vh != null && vh.itemView.requestFocus()) {
+            gridFocusPending = false;
+            return;
+        }
+        // Raster noch nicht ausgelegt: Fokus vorerst aufs Raster, nach dem nächsten Layout auf die Kachel
+        grid.requestFocus();
+        if (!gridFocusPending) {
+            gridFocusPending = true;
+            grid.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
                 @Override
-                public void run() {
-                    grid.requestFocus();
+                public void onGlobalLayout() {
+                    if (grid.getChildCount() == 0) {
+                        return;
+                    }
+                    grid.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                    if (gridFocusPending) {
+                        gridFocusPending = false;
+                        View f = focusedView();
+                        if (!overlayOpen() && (f == null || f == grid || gridPosition(f) >= 0)) {
+                            focusGrid();
+                        }
+                    }
                 }
             });
         }
@@ -988,6 +1007,7 @@ public class LauncherActivity extends Activity
 
     /** Eine Richtung weiter – für Fernbedienung und Controller (über den Server) gleich. */
     private void navigate(int dir) {
+        gridFocusPending = false;
         View f = focusedView();
         if (launchLayer.getVisibility() == View.VISIBLE) {
             return;
@@ -1000,7 +1020,7 @@ public class LauncherActivity extends Activity
             moveFocus(f, dir);
             return;
         }
-        if (f == null || f == root) {
+        if (f == null || f == root || f == grid) {
             focusGrid();
             return;
         }
@@ -1051,6 +1071,13 @@ public class LauncherActivity extends Activity
                 return;
             }
             moveFocus(f, dir);
+            View now = focusedView();
+            if (now != null && now != f && now.getParent() == tabs) {
+                // beim Darüberfahren umschalten, kurz verzögert damit schnelles Wandern flüssig bleibt
+                pendingTab = (String) now.getTag();
+                ui.removeCallbacks(tabTask);
+                ui.postDelayed(tabTask, 170);
+            }
             return;
         }
         moveFocus(f, dir);
