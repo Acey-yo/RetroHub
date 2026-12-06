@@ -1,0 +1,12 @@
+{
+  "name": "RetroHub-Empfänger (ESP32, WLAN)",
+  "version": "1.1.0",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [{ "path": "retrohub-esp32-wifi.bin", "offset": 0 }]
+    }
+  ]
+}

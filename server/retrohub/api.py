@@ -41,6 +41,7 @@ DOWNLOADS = {
     "retrohub-tv.apk": "Fire-TV-App",
     "retrohub-esp32-olimex-poe.bin": "ESP32-Firmware Olimex ESP32-POE",
     "retrohub-esp32-wt32-eth01.bin": "ESP32-Firmware WT32-ETH01",
+    "retrohub-esp32-wifi.bin": "ESP32-Firmware WLAN (jedes ESP32-Board)",
 }
 
 

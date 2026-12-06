@@ -8,7 +8,7 @@
 #include "freertos/task.h"
 
 #define RH_FW_MAJOR 1
-#define RH_FW_MINOR 0
+#define RH_FW_MINOR 1
 #define RH_FW_PATCH 0
 
 #define RH_MAX_CTRL CONFIG_BLUEPAD32_MAX_DEVICES
@@ -166,6 +166,12 @@ void rh_bt_post(const rh_bt_cmd_t* cmd);
 struct uni_platform* rh_get_platform(void);
 // Netzwerk starten (eigener Task auf CPU1)
 void rh_net_start(void);
+// WLAN (nur in der WLAN-Variante): neue Zugangsdaten speichern und verbinden
+bool rh_wifi_apply(const char* ssid, const char* pass);
+bool rh_net_wait_ip(int timeout_ms);
+bool rh_net_has_ip(void);
+// Improv Serial: WLAN-Einrichtung direkt aus der Flash-Seite im Browser
+void rh_improv_start(void);
 // Weckt den Netzwerk-Task (aus dem BT-Thread)
 static inline void rh_net_kick(void) {
     if (g_net_task)

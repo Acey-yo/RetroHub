@@ -14,6 +14,7 @@
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "nvs.h"
 
 #include "rh_shared.h"
 
@@ -31,6 +32,8 @@ static EventGroupHandle_t s_events;
 static uint8_t s_mac[6];
 static volatile uint8_t s_link = 0;  // 0 = Ethernet, 1 = WLAN
 static bool s_wifi_started;
+static bool s_wifi_has_creds;
+static esp_timer_handle_t s_reconnect_timer;
 
 // ------------------------------------------------------------------ Ereignisse
 static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
@@ -42,12 +45,14 @@ static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
         ESP_LOGW(TAG, "Ethernet-Link weg");
         xEventGroupClearBits(s_events, BIT_ETH_LINK | BIT_GOT_IP);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        if (s_wifi_has_creds)
+            esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         if (s_link == 1)
             xEventGroupClearBits(s_events, BIT_GOT_IP);
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        esp_wifi_connect();
+        // nicht im Event-Handler warten: Wiederverbinden per Timer
+        if (s_wifi_has_creds && s_reconnect_timer && !esp_timer_is_active(s_reconnect_timer))
+            esp_timer_start_once(s_reconnect_timer, 2000 * 1000);
     } else if (base == IP_EVENT && (id == IP_EVENT_ETH_GOT_IP || id == IP_EVENT_STA_GOT_IP)) {
         ip_event_got_ip_t* ev = data;
         s_link = (id == IP_EVENT_STA_GOT_IP) ? 1 : 0;
@@ -101,24 +106,87 @@ static void eth_start(void) {
 #endif
 
 // ------------------------------------------------------------------ WLAN
-static void wifi_start(void) {
-    if (s_wifi_started || strlen(CONFIG_RH_WIFI_SSID) == 0)
+// Zugangsdaten: zuerst NVS (per Flash-Seite/Improv gesetzt), sonst menuconfig
+static bool wifi_load_creds(char* ssid, size_t ssid_len, char* pass, size_t pass_len) {
+    nvs_handle_t h;
+    bool ok = false;
+    if (nvs_open("retrohub", NVS_READONLY, &h) == ESP_OK) {
+        ok = nvs_get_str(h, "wifi_ssid", ssid, &ssid_len) == ESP_OK && ssid[0];
+        if (ok && nvs_get_str(h, "wifi_pass", pass, &pass_len) != ESP_OK)
+            pass[0] = 0;
+        nvs_close(h);
+    }
+    if (!ok && strlen(CONFIG_RH_WIFI_SSID)) {
+        strlcpy(ssid, CONFIG_RH_WIFI_SSID, ssid_len);
+        strlcpy(pass, CONFIG_RH_WIFI_PASSWORD, pass_len);
+        ok = true;
+    }
+    return ok;
+}
+
+static void wifi_set_config(const char* ssid, const char* pass) {
+    wifi_config_t wc = {0};
+    strlcpy((char*)wc.sta.ssid, ssid, sizeof(wc.sta.ssid));
+    strlcpy((char*)wc.sta.password, pass, sizeof(wc.sta.password));
+    wc.sta.threshold.authmode = strlen(pass) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    esp_wifi_set_config(WIFI_IF_STA, &wc);
+}
+
+static void reconnect_cb(void* arg) {
+    ARG_UNUSED(arg);
+    esp_wifi_connect();
+}
+
+// force = WLAN auch ohne Zugangsdaten starten (damit Improv scannen und einrichten kann)
+static void wifi_start(bool force) {
+    char ssid[33] = {0}, pass[65] = {0};
+    s_wifi_has_creds = wifi_load_creds(ssid, sizeof(ssid), pass, sizeof(pass));
+    if (s_wifi_started || (!s_wifi_has_creds && !force))
         return;
     s_wifi_started = true;
     esp_netif_t* netif = esp_netif_create_default_wifi_sta();
     esp_netif_set_hostname(netif, "retrohub-bt");
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init));
-    wifi_config_t wc = {0};
-    strlcpy((char*)wc.sta.ssid, CONFIG_RH_WIFI_SSID, sizeof(wc.sta.ssid));
-    strlcpy((char*)wc.sta.password, CONFIG_RH_WIFI_PASSWORD, sizeof(wc.sta.password));
-    wc.sta.threshold.authmode = strlen(CONFIG_RH_WIFI_PASSWORD) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
+    if (s_wifi_has_creds)
+        wifi_set_config(ssid, pass);
+    const esp_timer_create_args_t targs = {.callback = reconnect_cb, .name = "wifi_reconnect"};
+    esp_timer_create(&targs, &s_reconnect_timer);
     ESP_ERROR_CHECK(esp_wifi_start());
     // Kein Modem-Sleep: niedrigere, gleichmäßigere Latenz
     esp_wifi_set_ps(WIFI_PS_NONE);
-    ESP_LOGI(TAG, "WLAN \"%s\" wird verbunden", CONFIG_RH_WIFI_SSID);
+    if (s_wifi_has_creds)
+        ESP_LOGI(TAG, "WLAN \"%s\" wird verbunden", ssid);
+    else
+        ESP_LOGW(TAG, "Noch kein WLAN eingerichtet – über die Flash-Seite (Improv) einrichten");
+}
+
+bool rh_wifi_apply(const char* ssid, const char* pass) {
+    nvs_handle_t h;
+    if (nvs_open("retrohub", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, "wifi_ssid", ssid);
+        nvs_set_str(h, "wifi_pass", pass);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    if (!s_wifi_started)
+        return false;
+    s_wifi_has_creds = true;
+    xEventGroupClearBits(s_events, BIT_GOT_IP);
+    esp_wifi_disconnect();
+    wifi_set_config(ssid, pass);
+    ESP_LOGI(TAG, "Neues WLAN \"%s\" wird verbunden", ssid);
+    return esp_wifi_connect() == ESP_OK;
+}
+
+bool rh_net_wait_ip(int timeout_ms) {
+    return xEventGroupWaitBits(s_events, BIT_GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(timeout_ms)) & BIT_GOT_IP;
+}
+
+bool rh_net_has_ip(void) {
+    return s_events && (xEventGroupGetBits(s_events) & BIT_GOT_IP);
 }
 
 // ------------------------------------------------------------------ Hilfen
@@ -152,7 +220,7 @@ static void net_task(void* arg) {
     EventBits_t b = xEventGroupWaitBits(s_events, BIT_GOT_IP, pdFALSE, pdTRUE,
                                         pdMS_TO_TICKS(CONFIG_RH_ETH_LINK_TIMEOUT_S * 1000));
     if (!(b & BIT_GOT_IP))
-        wifi_start();
+        wifi_start(false);
 #endif
     xEventGroupWaitBits(s_events, BIT_GOT_IP, pdFALSE, pdTRUE, portMAX_DELAY);
 
@@ -353,7 +421,8 @@ void rh_net_start(void) {
     esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
 #if CONFIG_RH_NET_WIFI
     s_link = 1;
-    wifi_start();
+    wifi_start(true);
+    rh_improv_start();
 #else
     eth_start();
 #endif

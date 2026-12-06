@@ -3,10 +3,11 @@
 # (ESP-IDF 5.4 muss aktiv sein, ./setup.sh vorher ausgeführt)
 set -euo pipefail
 cd "$(dirname "$0")"
-board="${1:?Board angeben: olimex-poe oder wt32-eth01}"
+board="${1:?Board angeben: olimex-poe, wt32-eth01 oder wifi}"
 case "$board" in
   olimex-poe) echo "CONFIG_RH_NET_ETH_OLIMEX=y" > board.defaults ;;
   wt32-eth01) echo "CONFIG_RH_NET_ETH_WT32=y" > board.defaults ;;
+  wifi)       printf 'CONFIG_RH_NET_WIFI=y\nCONFIG_BLUEPAD32_USB_CONSOLE_ENABLE=n\n' > board.defaults ;;
   *) echo "Unbekanntes Board $board" >&2; exit 1 ;;
 esac
 rm -rf build sdkconfig

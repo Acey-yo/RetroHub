@@ -18,8 +18,15 @@ liegen komplette Abbilder (Bootloader + Partitionen + App, ab Adresse 0x0):
 |---|---|
 | `retrohub-esp32-olimex-poe.bin` | Olimex ESP32-POE, ESP32-POE-ISO, jeweils auch -EA (externe Antenne) |
 | `retrohub-esp32-wt32-eth01.bin` | WT32-ETH01 (braucht einen USB-Seriell-Adapter) |
+| `retrohub-esp32-wifi.bin` | jedes ESP32-Board ohne Ethernet (ESP32-DevKit, WROOM-32) – WLAN |
 
-Beide nutzen nur Ethernet und finden den Server automatisch. Aufspielen:
+Alle finden den Server automatisch. Die WLAN-Variante richtest du am einfachsten über die Flash-Seite
+ein: Nach dem Flashen fragt sie nach WLAN-Name und Passwort (Improv Serial) und speichert sie auf
+dem ESP32. Zum Ändern die Flash-Seite erneut öffnen, verbinden und *WLAN ändern* wählen.
+
+ESP32-S3/C3/C6 funktionieren nicht für PlayStation- und Switch-Controller (kein Bluetooth Classic).
+
+Aufspielen per Datei:
 
 - **Im Browser:** Chrome/Edge, Espressif-Web-Flasher (esptool-js) öffnen, verbinden, Datei mit
   Adresse `0x0` flashen.

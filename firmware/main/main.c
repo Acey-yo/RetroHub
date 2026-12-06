@@ -29,10 +29,9 @@ int app_main(void) {
     // Netzwerk zuerst (eigener Task auf CPU1)
     rh_net_start();
 
-#ifdef CONFIG_ESP_CONSOLE_UART
-#ifndef CONFIG_BLUEPAD32_USB_CONSOLE_ENABLE
+#if defined(CONFIG_ESP_CONSOLE_UART) && !defined(CONFIG_BLUEPAD32_USB_CONSOLE_ENABLE) && !CONFIG_RH_NET_WIFI
+    // In der WLAN-Variante gehört die serielle Eingabe Improv (WLAN-Einrichtung)
     btstack_stdio_init();
-#endif
 #endif
     btstack_init();
     uni_platform_set_custom(rh_get_platform());

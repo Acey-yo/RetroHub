@@ -105,8 +105,9 @@ Fire TV am besten im 5-GHz-WLAN oder per LAN-Adapter.
 ### 4. ESP32 flashen
 
 Am Computer in Chrome oder Edge **https://acey-yo.github.io/RetroHub/** öffnen, Board wählen,
-*Firmware installieren*. Danach ans LAN stecken – der Empfänger findet RetroHub per Broadcast und
-erscheint unter *Controller*. Details und Selbstbauen: [`firmware/README.md`](firmware/README.md).
+*Firmware installieren*. Ethernet-Boards danach ans LAN stecken; bei der WLAN-Variante (jedes
+normale ESP32-Board) fragt die Seite direkt nach WLAN-Name und Passwort. Der Empfänger findet
+RetroHub per Broadcast und erscheint unter *Controller*. Details und Selbstbauen: [`firmware/README.md`](firmware/README.md).
 
 ### 5. Fire-TV-App
 

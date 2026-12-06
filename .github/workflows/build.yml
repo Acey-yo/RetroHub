@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        board: [olimex-poe, wt32-eth01]
+        board: [olimex-poe, wt32-eth01, wifi]
     steps:
       - uses: actions/checkout@v4
       - name: Bluepad32 holen und BTstack einbinden
@@ -79,6 +79,7 @@ jobs:
             dist/retrohub-tv.apk
             dist/retrohub-esp32-olimex-poe.bin
             dist/retrohub-esp32-wt32-eth01.bin
+            dist/retrohub-esp32-wifi.bin
 
   pages:
     # Flash-Seite für den ESP32 auf den Branch gh-pages legen (GitHub Pages)

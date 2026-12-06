@@ -192,7 +192,7 @@ if [ "${SKIP_ASSETS:-0}" != "1" ]; then
 fi
 # ---------------------------------------------------------------- Downloads (Fire-TV-App, ESP32-Firmware)
 log "Fire-TV-App und ESP32-Firmware aus dem neuesten Release laden"
-for f in retrohub-tv.apk retrohub-esp32-olimex-poe.bin retrohub-esp32-wt32-eth01.bin; do
+for f in retrohub-tv.apk retrohub-esp32-olimex-poe.bin retrohub-esp32-wt32-eth01.bin retrohub-esp32-wifi.bin; do
   if curl -fsSL --retry 2 -o "$DATA/download/$f.tmp" "https://github.com/$RETROHUB_REPO/releases/latest/download/$f"; then
     mv "$DATA/download/$f.tmp" "$DATA/download/$f" && echo "  ✓ $f"
   else
