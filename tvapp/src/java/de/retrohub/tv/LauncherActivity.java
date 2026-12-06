@@ -1408,6 +1408,7 @@ public class LauncherActivity extends Activity
         saveFocus();
         main.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         launchLayer.setFocusable(true);
+        launchLayer.setFocusableInTouchMode(true);
         SystemInfo s = systemOf(g);
         launchTitle.setText(g.title);
         launchSystem.setText(s != null ? s.name : "");

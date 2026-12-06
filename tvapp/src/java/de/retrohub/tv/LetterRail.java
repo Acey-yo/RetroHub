@@ -44,6 +44,7 @@ public final class LetterRail extends View {
         textPaint.setTextAlign(Paint.Align.CENTER);
         trackPaint.setColor(0x1FFFFFFF);
         setFocusable(true);
+        setFocusableInTouchMode(true);
         setContentDescription("A–Z");
     }
 

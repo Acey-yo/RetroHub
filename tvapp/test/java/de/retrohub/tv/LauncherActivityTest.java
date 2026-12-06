@@ -196,8 +196,17 @@ public class LauncherActivityTest {
             grid.getChildAt(0).requestFocusFromTouch();
             idle(100);
         }
-        waitFor(() -> a.getCurrentFocus() != null && grid.findContainingItemView(a.getCurrentFocus()) != null,
-                "Raster fokussiert");
+        try {
+            waitFor(() -> a.getCurrentFocus() != null && grid.findContainingItemView(a.getCurrentFocus()) != null,
+                    "Raster fokussiert");
+        } catch (AssertionError e) {
+            View c0 = grid.getChildAt(0);
+            throw new AssertionError(e.getMessage() + " – Fokus " + a.getCurrentFocus() + ", Touch " + grid.isInTouchMode()
+                    + ", Kachel fokussierbar " + c0.isFocusable() + "/" + c0.isFocusableInTouchMode()
+                    + ", Raster hasFocus " + grid.hasFocus() + ", Ebenen msg=" + a.findViewById(R.id.rh_msg_layer).getVisibility()
+                    + " launch=" + a.findViewById(R.id.rh_launch).getVisibility()
+                    + ", main=" + ((ViewGroup) a.findViewById(R.id.rh_main)).getDescendantFocusability(), e);
+        }
         return a;
     }
 

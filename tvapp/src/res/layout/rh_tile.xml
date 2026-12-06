@@ -6,6 +6,7 @@
     android:background="@drawable/rh_tile_bg"
     android:clickable="true"
     android:focusable="true"
+    android:focusableInTouchMode="true"
     android:foreground="@drawable/rh_tile_ring">
 
     <ImageView

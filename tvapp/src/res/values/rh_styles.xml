@@ -16,6 +16,7 @@
         <item name="android:paddingEnd">16dp</item>
         <item name="android:gravity">center</item>
         <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
         <item name="android:textSize">15sp</item>
         <item name="android:textColor">@color/rh_focus_text</item>
         <item name="android:background">@drawable/rh_chip_bg</item>
@@ -30,6 +31,7 @@
         <item name="android:paddingEnd">20dp</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
         <item name="android:clickable">true</item>
         <item name="android:textSize">17sp</item>
         <item name="android:textColor">@color/rh_focus_text</item>

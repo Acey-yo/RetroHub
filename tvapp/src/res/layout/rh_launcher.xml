@@ -116,6 +116,7 @@
                 android:clickable="true"
                 android:contentDescription="@string/rh_menu"
                 android:focusable="true"
+                android:focusableInTouchMode="true"
                 android:padding="10dp"
                 android:src="@drawable/rh_ic_settings" />
         </LinearLayout>
