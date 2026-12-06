@@ -175,6 +175,10 @@ public class LauncherActivityTest {
         idle(250);
     }
 
+    private static View focus(LauncherActivity a) {
+        return a.getWindow().getDecorView().findFocus();
+    }
+
     private static String title(LauncherActivity a) {
         return ((TextView) a.findViewById(R.id.rh_title)).getText().toString();
     }
@@ -197,13 +201,17 @@ public class LauncherActivityTest {
             idle(100);
         }
         try {
-            waitFor(() -> a.getCurrentFocus() != null && grid.findContainingItemView(a.getCurrentFocus()) != null,
-                    "Raster fokussiert");
+            waitFor(() -> focus(a) != null && grid.findContainingItemView(focus(a)) != null, "Raster fokussiert");
         } catch (AssertionError e) {
             View c0 = grid.getChildAt(0);
-            throw new AssertionError(e.getMessage() + " – Fokus " + a.getCurrentFocus() + ", Touch " + grid.isInTouchMode()
+            boolean again = c0.requestFocus();
+            throw new AssertionError(e.getMessage() + " – Fokus " + focus(a) + " / " + a.getCurrentFocus()
+                    + ", Touch " + grid.isInTouchMode() + ", Fenster " + a.hasWindowFocus()
                     + ", Kachel fokussierbar " + c0.isFocusable() + "/" + c0.isFocusableInTouchMode()
-                    + ", Raster hasFocus " + grid.hasFocus() + ", Ebenen msg=" + a.findViewById(R.id.rh_msg_layer).getVisibility()
+                    + " shown=" + c0.isShown() + " enabled=" + c0.isEnabled() + " requestFocus=" + again
+                    + ", Raster hasFocus " + grid.hasFocus() + " isFocused " + grid.isFocused()
+                    + " focusedChild " + grid.getFocusedChild()
+                    + ", Ebenen msg=" + a.findViewById(R.id.rh_msg_layer).getVisibility()
                     + " launch=" + a.findViewById(R.id.rh_launch).getVisibility()
                     + ", main=" + ((ViewGroup) a.findViewById(R.id.rh_main)).getDescendantFocusability(), e);
         }
@@ -219,7 +227,7 @@ public class LauncherActivityTest {
         ViewGroup tabs = a.findViewById(R.id.rh_tabs);
         assertEquals("Alle, NES, N64", 3, tabs.getChildCount());
         assertEquals(View.VISIBLE, a.findViewById(R.id.rh_rail).getVisibility());
-        View focused = a.getCurrentFocus();
+        View focused = focus(a);
         assertNotNull(focused);
         assertEquals(0, grid.getChildAdapterPosition(grid.findContainingItemView(focused)));
         assertTrue(requests.contains("GET /api/tv/library"));
@@ -236,7 +244,7 @@ public class LauncherActivityTest {
         assertEquals("Advance Wars", title(a));
         // ganz oben: hoch springt in die Filterleiste
         press(a, KeyEvent.KEYCODE_DPAD_UP);
-        View f = a.getCurrentFocus();
+        View f = focus(a);
         assertNotNull(f);
         assertEquals("all", f.getTag());
         press(a, KeyEvent.KEYCODE_DPAD_DOWN);
@@ -254,13 +262,13 @@ public class LauncherActivityTest {
         for (int i = 0; i < 6; i++) {
             press(a, KeyEvent.KEYCODE_DPAD_RIGHT);
         }
-        assertEquals(a.findViewById(R.id.rh_rail), a.getCurrentFocus());
+        assertEquals(a.findViewById(R.id.rh_rail), focus(a));
         // vorher auf "Chrono Trigger" (C), in der Leiste eins runter = D
         press(a, KeyEvent.KEYCODE_DPAD_DOWN);
         assertEquals("Diddy Kong Racing", title(a));
         press(a, KeyEvent.KEYCODE_DPAD_LEFT);
         assertEquals("Diddy Kong Racing", title(a));
-        assertTrue(a.getCurrentFocus() != a.findViewById(R.id.rh_rail));
+        assertTrue(focus(a) != a.findViewById(R.id.rh_rail));
     }
 
     @Test

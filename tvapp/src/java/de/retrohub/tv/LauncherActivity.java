@@ -295,6 +295,12 @@ public class LauncherActivity extends Activity
         rail.setTypefaces(Fonts.text(), Fonts.bold());
     }
 
+    /** Fokussierter View (direkt aus der Fensterhierarchie, wie ihn auch die Tastenverarbeitung sieht). */
+    private View focusedView() {
+        View decor = getWindow() != null ? getWindow().peekDecorView() : null;
+        return decor != null ? decor.findFocus() : null;
+    }
+
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
@@ -522,7 +528,7 @@ public class LauncherActivity extends Activity
     }
 
     private void buildTabs() {
-        View focused = getCurrentFocus();
+        View focused = focusedView();
         String focusedKey = focused != null && focused.getParent() == tabs ? (String) focused.getTag() : null;
         tabs.removeAllViews();
         addChip(TAB_ALL, getString(R.string.rh_tab_all));
@@ -982,7 +988,7 @@ public class LauncherActivity extends Activity
 
     /** Eine Richtung weiter – für Fernbedienung und Controller (über den Server) gleich. */
     private void navigate(int dir) {
-        View f = getCurrentFocus();
+        View f = focusedView();
         if (launchLayer.getVisibility() == View.VISIBLE) {
             return;
         }
@@ -1078,7 +1084,7 @@ public class LauncherActivity extends Activity
         int code = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         boolean up = e.getAction() == KeyEvent.ACTION_UP;
-        View f = getCurrentFocus();
+        View f = focusedView();
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_DOWN:
@@ -1154,7 +1160,7 @@ public class LauncherActivity extends Activity
     }
 
     private void pressOk() {
-        View f = getCurrentFocus();
+        View f = focusedView();
         if (f == rail) {
             focusGrid();
         } else if (f instanceof EditText) {
@@ -1183,7 +1189,7 @@ public class LauncherActivity extends Activity
             hideLaunch();
             return;
         }
-        View f = getCurrentFocus();
+        View f = focusedView();
         if (!query.isEmpty()) {
             query = "";
             search.setText("");
@@ -1256,7 +1262,7 @@ public class LauncherActivity extends Activity
                 navigate(View.FOCUS_DOWN);
                 break;
             case "left":
-                if (getCurrentFocus() instanceof EditText) {
+                if (focusedView() instanceof EditText) {
                     focusGrid();
                 } else {
                     navigate(View.FOCUS_LEFT);
@@ -1541,7 +1547,7 @@ public class LauncherActivity extends Activity
         if (menuLayer.getVisibility() == View.VISIBLE) {
             closeMenu();
         } else if (!overlayOpen()) {
-            openMenu(gridPosition(getCurrentFocus()) >= 0 ? focusedGame : null);
+            openMenu(gridPosition(focusedView()) >= 0 ? focusedGame : null);
         }
     }
 
@@ -1783,7 +1789,7 @@ public class LauncherActivity extends Activity
     }
 
     private void saveFocus() {
-        View f = getCurrentFocus();
+        View f = focusedView();
         if (f != null && f != root && !overlayOpen()) {
             focusBeforeOverlay = f;
         }
