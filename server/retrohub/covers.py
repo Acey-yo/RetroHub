@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
+import json
 import logging
 import os
 import re
+import unicodedata
 import threading
 import time
 from pathlib import Path
 from typing import Callable
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
 from .config import DATA_DIR
+from .library import strip_number_prefix
 from .systems import BY_ID
 
 log = logging.getLogger("retrohub.covers")
@@ -25,6 +29,11 @@ THUMB_DIR = DATA_DIR / "cache" / "thumbs"
 THUMB_WIDTHS = (64, 160, 240, 320, 400, 480, 640)
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 THUMBS_BASE = "https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/{kind}/{name}.png"
+# Verzeichnislisten aller vorhandenen Bilder (dieselben Dateien wie libretro-thumbnails)
+THUMBS_SERVER = "https://thumbnails.libretro.com/{system}/{kind}/"
+GITHUB_TREES = "https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/{ref}"
+INDEX_DIR = DATA_DIR / "cache" / "thumbindex"
+INDEX_MAX_AGE = 7 * 86400
 
 ESDE_COVER_KINDS = ("covers", "3dboxes", "miximages", "titlescreens", "screenshots")
 ESDE_SNAP_KINDS = ("screenshots", "titlescreens", "fanart")
@@ -44,6 +53,93 @@ def _variants(stem: str) -> list[str]:
     if no_rev not in out:
         out.append(no_rev)
     return out
+
+
+_TAGS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
+_ARTICLE_END = re.compile(r"^(.*?),\s*(the|a|an|der|die|das|le|la|les)(\s+-.*)?$")
+_BAD_TAGS = {"beta", "proto", "prototype", "demo", "sample", "kiosk", "hack", "pirate", "unl", "aftermarket",
+             "bootleg", "promo"}
+_FILLER_WORDS = {"version", "edition", "the", "game"}
+# Reihenfolge, wenn das ROM selbst keine Region verrät
+_REGION_ORDER = ["germany", "europe", "world", "usa", "japan"]
+_REGION_ALIASES = {"e": "europe", "eu": "europe", "eur": "europe", "u": "usa", "us": "usa", "j": "japan",
+                   "jp": "japan", "jpn": "japan", "g": "germany", "ger": "germany", "de": "germany", "w": "world"}
+
+
+def base_key(name: str) -> str:
+    """Grundtitel zum Vergleichen: ohne Nummer, Tags, Artikel, Akzente und Satzzeichen."""
+    n = strip_number_prefix(name)
+    n = _TAGS.sub("", n).replace("_", " ")
+    n = unicodedata.normalize("NFKD", n).encode("ascii", "ignore").decode().lower().replace("&", " and ")
+    m = _ARTICLE_END.match(n.strip())
+    if m:
+        n = f"{m.group(2)} {m.group(1)}{m.group(3) or ''}"
+    n = re.sub(r"[^a-z0-9]+", " ", n).strip()
+    return re.sub(r"^(the|a|an) ", "", n)
+
+
+def _tag_words(name: str) -> set[str]:
+    words: set[str] = set()
+    for t in re.findall(r"[\(\[]([^\)\]]*)[\)\]]", name):
+        for w in re.split(r"[,\s]+", t.lower()):
+            if w:
+                words.add(_REGION_ALIASES.get(w, w))
+    return words
+
+
+def _digits(key: str) -> list[str]:
+    return re.findall(r"\d+", key)
+
+
+class ThumbIndex:
+    """Alle Bildnamen einer Konsole – findet zum ROM-Namen das passende Bild."""
+
+    def __init__(self, names: list[str]):
+        self.names = set(names)
+        self.by_key: dict[str, list[str]] = {}
+        for n in names:
+            self.by_key.setdefault(base_key(n), []).append(n)
+        self.keys = list(self.by_key)
+
+    def match(self, stem: str) -> str | None:
+        for v in (stem, strip_number_prefix(stem)):
+            if thumb_name(v) in self.names:
+                return thumb_name(v)
+        key = base_key(stem)
+        if not key:
+            return None
+        cands = self.by_key.get(key)
+        if not cands:
+            # kleine Abweichungen ("Castlevania Aria of Sorrow" / "Castlevania - Aria of Sorrow"),
+            # Fortsetzungsnummern müssen passen
+            close = [c for c in difflib.get_close_matches(key, self.keys, n=4, cutoff=0.88)
+                     if _digits(c) == _digits(key)]
+            if not close:
+                # "Pokemon Ruby" -> "Pokemon - Ruby Version": nur Füllwörter fehlen
+                words = set(key.split())
+                close = sorted((c for c in self.keys
+                                if words <= set(c.split()) and set(c.split()) - words <= _FILLER_WORDS),
+                               key=len)
+            if not close:
+                return None
+            cands = self.by_key[close[0]]
+        rom_tags = _tag_words(stem)
+        rom_regions = [r for r in _REGION_ORDER if r in rom_tags]
+        prefs = rom_regions + [r for r in _REGION_ORDER if r not in rom_regions]
+        rom_bad = rom_tags & _BAD_TAGS
+
+        def score(n: str) -> float:
+            tags = _tag_words(n)
+            sc = 0.0
+            for i, r in enumerate(prefs):
+                if r in tags:
+                    sc += 100 - i * 10
+                    break
+            if (tags & _BAD_TAGS) - rom_bad:
+                sc -= 300
+            return sc - len(n) * 0.1
+
+        return max(cands, key=score)
 
 
 class Covers:
@@ -207,35 +303,128 @@ class Covers:
             todo = [g for g in games if g and BY_ID[g["system"]].thumbs and
                     (self.cover_path(g) is None or (include_snaps and self.snap_path(g) is None))]
             self.progress = {"done": 0, "total": len(todo), "found": 0}
-            sem = asyncio.Semaphore(4)
-            async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+            if not todo:
+                return self.progress
+            kinds = ("Named_Boxarts", "Named_Snaps") if include_snaps else ("Named_Boxarts",)
+            async with httpx.AsyncClient(timeout=30, follow_redirects=True,
+                                         headers={"User-Agent": "RetroHub"}) as client:
+                indexes: dict[tuple[str, str], ThumbIndex | None] = {}
+                for repo in sorted({BY_ID[g["system"]].thumbs for g in todo}):
+                    for kind in kinds:
+                        indexes[(repo, kind)] = await self._load_index(client, repo, kind)
+                sem = asyncio.Semaphore(4)
+
                 async def one(g: dict) -> None:
                     async with sem:
                         repo = BY_ID[g["system"]].thumbs
                         stem = Path(g["rel"]).stem
                         found = False
                         if self.cover_path(g) is None:
-                            found = await self._try(client, repo, "Named_Boxarts", stem, COVER_DIR / f"{g['id']}.png")
+                            found = await self._fetch(client, repo, "Named_Boxarts", stem,
+                                                      indexes.get((repo, "Named_Boxarts")), COVER_DIR / f"{g['id']}.png")
                         if include_snaps and self.snap_path(g) is None:
-                            await self._try(client, repo, "Named_Snaps", stem, SNAP_DIR / f"{g['id']}.png")
+                            await self._fetch(client, repo, "Named_Snaps", stem,
+                                              indexes.get((repo, "Named_Snaps")), SNAP_DIR / f"{g['id']}.png")
                         self.progress["done"] += 1
                         if found:
                             self.progress["found"] += 1
                 await asyncio.gather(*(one(g) for g in todo))
+            log.info("Cover: %s von %s gefunden", self.progress["found"], self.progress["total"])
             return self.progress
         finally:
             self.fetching = False
             self.invalidate()
 
+    async def _load_index(self, client: httpx.AsyncClient, repo: str, kind: str) -> ThumbIndex | None:
+        """Liste aller Bilder einer Konsole – einmal pro Woche geladen, sonst aus dem Cache."""
+        cache = INDEX_DIR / f"{repo}-{kind}.json"
+        try:
+            if cache.is_file() and time.time() - cache.stat().st_mtime < INDEX_MAX_AGE:
+                return ThumbIndex(json.loads(cache.read_text("utf-8")))
+        except (OSError, ValueError):
+            pass
+        names = await self._list_server(client, repo, kind) or await self._list_github(client, repo, kind)
+        if not names:
+            log.warning("Keine Bildliste für %s/%s – suche nur nach exaktem Namen", repo, kind)
+            if cache.is_file():  # alte Liste ist besser als keine
+                try:
+                    return ThumbIndex(json.loads(cache.read_text("utf-8")))
+                except (OSError, ValueError):
+                    return None
+            return None
+        INDEX_DIR.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(sorted(names)), "utf-8")
+        return ThumbIndex(names)
+
+    async def _list_server(self, client: httpx.AsyncClient, repo: str, kind: str) -> list[str]:
+        url = THUMBS_SERVER.format(system=quote(repo.replace("_", " ")), kind=kind)
+        try:
+            r = await client.get(url)
+            if r.status_code != 200:
+                return []
+            return [unquote(h)[:-4] for h in re.findall(r'href="([^"?/][^"]*\.png)"', r.text)]
+        except httpx.HTTPError as exc:
+            log.debug("Bildliste %s: %s", url, exc)
+            return []
+
+    async def _list_github(self, client: httpx.AsyncClient, repo: str, kind: str) -> list[str]:
+        try:
+            r = await client.get(GITHUB_TREES.format(repo=repo, ref="master"))
+            if r.status_code != 200:
+                return []
+            sub = next((t["sha"] for t in r.json().get("tree", []) if t.get("path") == kind), None)
+            if not sub:
+                return []
+            r = await client.get(GITHUB_TREES.format(repo=repo, ref=sub))
+            if r.status_code != 200:
+                return []
+            return [t["path"][:-4] for t in r.json().get("tree", []) if t.get("path", "").endswith(".png")]
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            log.debug("Bildliste GitHub %s/%s: %s", repo, kind, exc)
+            return []
+
+    async def _fetch(self, client: httpx.AsyncClient, repo: str, kind: str, stem: str,
+                     index: ThumbIndex | None, dest: Path) -> bool:
+        if index is not None:
+            name = await asyncio.to_thread(index.match, stem)
+            # Die Liste ist vollständig: ohne Treffer gibt es das Bild nicht
+            return bool(name) and await self._download(client, repo, kind, name, dest)
+        return await self._try(client, repo, kind, stem, dest)
+
+    async def _download(self, client: httpx.AsyncClient, repo: str, kind: str, name: str, dest: Path,
+                        depth: int = 0) -> bool:
+        url = THUMBS_BASE.format(repo=repo, kind=kind, name=quote(name))
+        try:
+            r = await client.get(url)
+        except httpx.HTTPError as exc:
+            log.debug("Cover-Fehler %s: %s", url, exc)
+            return False
+        if r.status_code != 200:
+            return False
+        if r.content[:4] == b"\x89PNG":
+            dest.write_bytes(r.content)
+            return True
+        # libretro-thumbnails nutzt Git-Verknüpfungen: dann steht hier nur der Zielname
+        target = r.content[:300].decode("utf-8", "ignore").strip()
+        if depth < 2 and target.endswith(".png") and "\n" not in target:
+            path = (Path(kind) / target).as_posix()
+            parts: list[str] = []
+            for part in path.split("/"):
+                if part == "..":
+                    parts = parts[:-1]
+                elif part and part != ".":
+                    parts.append(part)
+            if len(parts) == 2:
+                return await self._download(client, repo, parts[0], parts[1][:-4], dest, depth + 1)
+        return False
+
     async def _try(self, client: httpx.AsyncClient, repo: str, kind: str, stem: str, dest: Path) -> bool:
-        for name in _variants(stem):
-            url = THUMBS_BASE.format(repo=repo, kind=kind, name=quote(thumb_name(name)))
-            try:
-                r = await client.get(url)
-            except httpx.HTTPError as exc:
-                log.debug("Cover-Fehler %s: %s", url, exc)
-                continue
-            if r.status_code == 200 and r.content[:4] == b"\x89PNG":
-                dest.write_bytes(r.content)
+        """Ohne Bildliste: die naheliegenden Namen direkt probieren."""
+        names: list[str] = []
+        for v in _variants(stem) + _variants(strip_number_prefix(stem)):
+            if thumb_name(v) not in names:
+                names.append(thumb_name(v))
+        for name in names:
+            if await self._download(client, repo, kind, name, dest):
                 return True
         return False

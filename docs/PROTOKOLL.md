@@ -21,6 +21,7 @@ Kopf jedes Pakets (4 Bytes): `'R' 'H'`, Version `1`, Typ.
 | 0x02 | STATE | 24 | seq u16, Index u8, Flags u8 (bit0 verbunden), Steuerkreuz u8, Sondertasten u8, Tasten u16, LX/LY/RX/RY i16 (−512…511), Bremse/Gas u16 (0…1023) |
 | 0x03 | INFO | 48 | Index u8, verbunden u8, Akku u8 (0…254, 255 = unbekannt), reserviert u8, Controller-Typ u16 (Bluepad32), BT-Adresse[6], Modell[32] |
 | 0x04 | HEARTBEAT | 22 | MAC[6], Laufzeit s u32, RSSI i8, Link u8, Flags u8, Anzahl verbunden u8, freier Heap u32 |
+| 0x05 | PONG | 8 | Antwort auf PING mit demselben Token u32 (ab Firmware 1.2) |
 
 Flags: bit0 Kopplungsmodus, bit1 neue Controller gesperrt.
 
@@ -37,6 +38,7 @@ Bitmasken (wie Bluepad32):
 | 0x82 | RUMBLE | 10 | Index u8, schwach u8, stark u8, reserviert u8, Dauer ms u16 |
 | 0x83 | PLAYER | 9 | Index u8, Spieler u8 (0 = keiner), R, G, B |
 | 0x84 | CMD | 6 | Befehl u8, Argument u8 |
+| 0x85 | PING | 8 | Token u32 (Server-Zeit in ms); der ESP32 antwortet sofort mit PONG – so misst der Server die Funk-Laufzeit |
 
 Befehle: 1 neue Controller erlauben (Arg 1) / sperren (Arg 0), 3 alle Kopplungen löschen,
 4 Controller trennen (Arg = Index), 5 Neustart.

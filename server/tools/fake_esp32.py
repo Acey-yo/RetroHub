@@ -14,7 +14,7 @@ HELLO = struct.Struct("<2sBB6s3BBBB24s")
 STATE = struct.Struct("<2sBBHBBBBHhhhhHH")
 INFO = struct.Struct("<2sBBBBBBH6s32s")
 HEARTBEAT = struct.Struct("<2sBB6sIbBBBI")
-NAMES = {0x81: "ACK", 0x82: "RUMBLE", 0x83: "PLAYER", 0x84: "CMD"}
+NAMES = {0x81: "ACK", 0x82: "RUMBLE", 0x83: "PLAYER", 0x84: "CMD", 0x85: "PING"}
 
 
 def main():
@@ -33,7 +33,10 @@ def main():
     def recv_all():
         while True:
             try:
-                data, _ = s.recvfrom(64)
+                data, src = s.recvfrom(64)
+                if len(data) >= 8 and data[3] == 0x85:  # PING -> sofort PONG (wie Firmware 1.2)
+                    s.sendto(data[:3] + bytes([0x05]) + data[4:8], src)
+                    continue
             except socket.timeout:
                 return
             print("  <-", NAMES.get(data[3], hex(data[3])), data[4:].hex())

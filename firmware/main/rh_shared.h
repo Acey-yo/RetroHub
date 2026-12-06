@@ -8,8 +8,8 @@
 #include "freertos/task.h"
 
 #define RH_FW_MAJOR 1
-#define RH_FW_MINOR 1
-#define RH_FW_PATCH 1
+#define RH_FW_MINOR 2
+#define RH_FW_PATCH 0
 
 #define RH_MAX_CTRL CONFIG_BLUEPAD32_MAX_DEVICES
 
@@ -23,10 +23,12 @@ enum {
     RH_T_STATE = 0x02,
     RH_T_INFO = 0x03,
     RH_T_HEARTBEAT = 0x04,
+    RH_T_PONG = 0x05,
     RH_T_ACK = 0x81,
     RH_T_RUMBLE = 0x82,
     RH_T_PLAYER = 0x83,
     RH_T_CMD = 0x84,
+    RH_T_PING = 0x85,
 };
 
 enum {
@@ -118,10 +120,17 @@ typedef struct __attribute__((packed)) {
     uint8_t arg;
 } rh_cmd_t;
 
+// Laufzeitmessung: Server schickt PING, ESP32 antwortet sofort mit PONG (gleicher Inhalt)
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint32_t token;
+} rh_ping_t;
+
 _Static_assert(sizeof(rh_hello_t) == 40, "HELLO-Größe");
 _Static_assert(sizeof(rh_state_t) == 24, "STATE-Größe");
 _Static_assert(sizeof(rh_info_t) == 48, "INFO-Größe");
 _Static_assert(sizeof(rh_heartbeat_t) == 22, "HEARTBEAT-Größe");
+_Static_assert(sizeof(rh_ping_t) == 8, "PING-Größe");
 
 // ------------------------------------------------------------------ Controller-Zustand
 typedef struct {

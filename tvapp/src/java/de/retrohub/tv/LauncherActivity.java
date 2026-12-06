@@ -2,6 +2,7 @@ package de.retrohub.tv;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.opengl.GLSurfaceView;
@@ -9,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.preference.PreferenceManager;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.DisplayMetrics;
@@ -67,6 +69,8 @@ public class LauncherActivity extends Activity
     private static final String TAB_FAV = "fav";
     private static final String TAB_RECENT = "recent";
     private static final int RAIL_MIN_GAMES = 18;
+    /** Moonlight-Einstellung "Leistungsstatistik einblenden" */
+    private static final String PERF_OVERLAY_KEY = "checkbox_enable_perf_overlay";
 
     private static final int MSG_NONE = 0;
     private static final int MSG_OFFLINE = 1;
@@ -1616,6 +1620,16 @@ public class LauncherActivity extends Activity
             public void run() {
                 closeMenu();
                 startActivity(new Intent(LauncherActivity.this, StreamSettings.class));
+            }
+        });
+        final SharedPreferences moonlightPrefs = PreferenceManager.getDefaultSharedPreferences(this);
+        final boolean perf = moonlightPrefs.getBoolean(PERF_OVERLAY_KEY, false);
+        addMenuItem(getString(perf ? R.string.rh_menu_perf_off : R.string.rh_menu_perf_on), new Runnable() {
+            @Override
+            public void run() {
+                closeMenu();
+                moonlightPrefs.edit().putBoolean(PERF_OVERLAY_KEY, !perf).apply();
+                showToast(getString(perf ? R.string.rh_perf_off : R.string.rh_perf_on));
             }
         });
         addMenuItem(getString(R.string.rh_menu_reload), new Runnable() {

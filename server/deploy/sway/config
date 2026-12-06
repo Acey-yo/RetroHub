@@ -2,6 +2,8 @@
 xwayland disable
 output * bg #000000 solid_color
 include /var/lib/retrohub/sway-output.conf
+# Erst kurz vor dem nächsten Bild zusammensetzen: das Spielbild ist dann bis zu ein Bild frischer
+output * max_render_time 2
 
 default_border none
 default_floating_border none

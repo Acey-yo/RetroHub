@@ -155,8 +155,9 @@ static void wifi_start(bool force) {
     const esp_timer_create_args_t targs = {.callback = reconnect_cb, .name = "wifi_reconnect"};
     esp_timer_create(&targs, &s_reconnect_timer);
     ESP_ERROR_CHECK(esp_wifi_start());
-    // Kein Modem-Sleep: niedrigere, gleichmäßigere Latenz
-    esp_wifi_set_ps(WIFI_PS_NONE);
+    // Kein Modem-Sleep wäre am schnellsten – mit aktivem Bluetooth verlangt der ESP32 aber Modem-Sleep
+    if (esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK)
+        esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     if (s_wifi_has_creds)
         ESP_LOGI(TAG, "WLAN \"%s\" wird verbunden", ssid);
     else
@@ -251,7 +252,8 @@ static void net_task(void* arg) {
     ESP_LOGI(TAG, "Suche RetroHub-Server auf UDP-Port %d …", CONFIG_RH_UDP_PORT);
 
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
+        // neue Controller-Daten wecken sofort (rh_net_kick), sonst alle 2 ms für Antworten des Servers
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2));
         int64_t now = now_ms();
 
         // --- Anmelden / Server suchen
@@ -355,6 +357,13 @@ static void net_task(void* arg) {
                 continue;
             rh_bt_cmd_t cmd = {0};
             switch (buf[3]) {
+                case RH_T_PING:
+                    if (n >= (int)sizeof(rh_ping_t)) {
+                        rh_ping_t* pg = (rh_ping_t*)buf;
+                        pg->h.type = RH_T_PONG;
+                        sendto(sock, pg, sizeof(rh_ping_t), 0, (struct sockaddr*)&from, flen);
+                    }
+                    break;
                 case RH_T_ACK:
                     if (!acked) {
                         char ip[16];

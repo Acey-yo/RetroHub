@@ -14,7 +14,7 @@ AUTOCONFIG_SRC = APP_DIR / "deploy" / "retroarch" / "autoconfig"
 
 # Leichte Systeme, bei denen Run-Ahead praktisch gratis Latenz spart
 RUNAHEAD_SYSTEMS = {"nes", "snes", "gb", "gbc", "gba", "mastersystem", "megadrive", "gamegear",
-                    "pcengine", "atari2600", "arcade"}
+                    "pcengine", "atari2600", "arcade", "psx"}
 HANDHELDS = {"gb", "gbc", "gba", "gamegear", "nds", "psp"}
 
 # Joypad-Indizes für udev bei xpad-kompatiblen Pads (RetroHub Pad, Sunshine X360)
@@ -74,6 +74,14 @@ def write_base_config(settings) -> Path:
         "video_fullscreen": True,
         "video_windowed_fullscreen": True,
         "video_vsync": True,
+        # Niedrige Verzögerung: Doppelpuffer, Bild so spät wie möglich rechnen, Eingaben spät abfragen
+        "video_max_swapchain_images": "2",
+        "video_frame_delay": "0",
+        "video_frame_delay_auto": True,
+        "video_hard_sync": True,
+        "video_hard_sync_frames": "0",
+        "video_waitable_swapchains": True,
+        "input_poll_type_behavior": "2",
         "video_smooth": ra.get("smooth", False),
         "video_scale_integer": ra.get("integer_scale", False),
         "video_font_size": "28",

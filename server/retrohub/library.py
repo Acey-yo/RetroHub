@@ -22,6 +22,8 @@ REGION_TAGS = {
     "usa": "USA", "us": "USA", "europe": "EU", "eu": "EU", "germany": "DE", "de": "DE",
     "japan": "JP", "jp": "JP", "world": "World", "france": "FR", "spain": "ES", "italy": "IT",
     "uk": "UK", "australia": "AU", "korea": "KR",
+    # Kürzel aus Scene-Sets: (E), (U), (J), (G)
+    "e": "EU", "u": "USA", "j": "JP", "g": "DE", "ger": "DE",
 }
 _TAG_RE = re.compile(r"\s*[\(\[]([^\)\]]*)[\)\]]")
 
@@ -59,6 +61,36 @@ PUBLIC_FIELDS = ("id", "system", "title", "tags", "region", "description", "year
 
 def game_id(system: str, rel: str) -> str:
     return hashlib.sha1(f"{system}/{rel}".encode("utf-8")).hexdigest()[:12]
+
+
+# Nummern vor dem Titel aus nummerierten ROM-Sets: "0123 - Titel", "[0123] Titel", "#123 Titel", "0123_Titel"
+_NUM_PREFIX = re.compile(r"^\s*(?:[\[(]\d{1,5}[\])]|#\d{1,5}|\d{1,5}\s*[-–._)]|\d{1,5}_|\d{3,5}(?=\s))\s*")
+
+
+def number_prefix(stem: str) -> str | None:
+    """Liefert die Nummer am Anfang (mit Trenner), wenn danach noch ein Titel kommt."""
+    m = _NUM_PREFIX.match(stem)
+    if not m or not re.search(r"[A-Za-zÄÖÜäöü]", _TAG_RE.sub("", stem[m.end():])):
+        return None
+    return m.group(0)
+
+
+def strip_number_prefix(stem: str) -> str:
+    p = number_prefix(stem)
+    return stem[len(p):].strip() if p else stem
+
+
+def numbered_set(stems: list[str]) -> bool:
+    """Nummeriertes ROM-Set? Dann tragen (fast) alle Dateien eine Nummer vorne. Einzelne Spiele
+    wie "1080 Snowboarding" oder "1942" in normalen Sammlungen bleiben so unangetastet."""
+    hits = sum(1 for s in stems if number_prefix(s))
+    return hits >= 2 and hits >= 0.6 * len(stems)
+
+
+def _obvious_number(stem: str) -> bool:
+    """"0042 - Titel": vierstellig mit führender Null ist nie Teil eines Spielnamens."""
+    p = number_prefix(stem)
+    return bool(p) and bool(re.match(r"^\s*[\[(#]?0\d{3,4}", p))
 
 
 def clean_title(stem: str) -> tuple[str, list[str]]:
@@ -224,11 +256,14 @@ class Library:
                 count = 0
                 for folder in folders:
                     gamelist = self._gamelist_for(system, folder)
-                    for f in find_rom_files(system, folder):
+                    files = find_rom_files(system, folder)
+                    numbered = numbered_set([f.stem for f in files])
+                    for f in files:
                         rel = f.relative_to(folder).as_posix()
                         gid = game_id(sys_id, f"{folder.name}/{rel}")
                         seen.add(gid)
-                        title, tags = clean_title(f.stem)
+                        name = strip_number_prefix(f.stem) if numbered or _obvious_number(f.stem) else f.stem
+                        title, tags = clean_title(name)
                         meta = gamelist.get(rel, GamelistEntry())
                         if meta.name:
                             title = meta.name

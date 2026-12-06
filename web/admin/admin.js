@@ -302,6 +302,18 @@
   }
 
   // ------------------------------------------------------------ Controller
+  // Funk-Laufzeit Server -> ESP32 -> Server; die Hälfte davon kommt bei jedem Tastendruck dazu
+  function rttText(e) {
+    if (!e.online) return "";
+    if (e.rtt_ms === null || e.rtt_ms === undefined) {
+      return "Laufzeitmessung: Firmware 1.2 oder neuer nötig (Flash-Seite).";
+    }
+    const verdict = e.rtt_median <= 6 && e.rtt_max <= 20 ? "sehr gut"
+      : e.rtt_median <= 15 && e.rtt_max <= 60 ? "in Ordnung" : "spürbar – siehe Hinweis unten";
+    return `Funk-Laufzeit hin und zurück: Mittel ${e.rtt_median} ms, Spitze ${e.rtt_max} ms`
+      + `${e.rtt_loss ? `, ${e.rtt_loss} % verloren` : ""} – ${verdict}`;
+  }
+
   function viewControllers() {
     const c = S.controllers;
     const fixed = S.settings.input.fixed_slots || {};
@@ -310,7 +322,8 @@
       <div class="panel">
         <div class="row"><span class="dot ${e.online ? "ok" : "bad"}"></span>
           <div class="grow"><div class="title">${esc(e.name)}</div>
-          <div class="sub">${esc(e.ip)}, ${esc(e.link)}${e.link === "WLAN" ? ` (${e.rssi} dBm)` : ""}, Firmware ${esc(e.fw)}, läuft seit ${fmtUptime(e.uptime)}</div></div></div>
+          <div class="sub">${esc(e.ip)}, ${esc(e.link)}${e.link === "WLAN" ? ` (${e.rssi} dBm)` : ""}, Firmware ${esc(e.fw)}, läuft seit ${fmtUptime(e.uptime)}</div>
+          <div class="sub">${rttText(e)}</div></div></div>
         ${(e.controllers || []).map((ct) => `<div class="row wrap">
           <span class="dot ok"></span>
           <div class="grow"><div class="title">${esc(ct.model)}${ct.pad ? ` – Spieler ${ct.pad}` : ""}</div>
@@ -332,6 +345,9 @@
       <section class="section"><h2>Bluetooth-Empfänger</h2>
         <p class="lead">${c.online ? "" : "<b>Der Input-Dienst läuft nicht.</b> "}Die ESP32-Empfänger melden sich automatisch im Netz. Zum Koppeln den Controller in den Kopplungsmodus bringen: DualSense/DS4 Create bzw. Share + PS halten, Xbox den Pair-Knopf oben halten, Switch Pro den Sync-Knopf neben USB-C.</p>
         ${espHtml || `<div class="panel"><div class="empty-note">Noch kein ESP32 gefunden. Firmware flashen, per LAN oder WLAN verbinden – er taucht dann hier auf.</div></div>`}
+      </section>
+      <section class="section"><h2>Verzögerung</h2>
+        <p class="lead">Die Funk-Laufzeit oben misst nur den Weg ESP32 ↔ Server. Am schnellsten ist ein ESP32 mit LAN-Kabel (Olimex ESP32-POE, WT32-ETH01): Bei der WLAN-Variante teilen sich WLAN und Bluetooth eine Antenne, das kostet je nach Umgebung 5 bis 50 ms. Für den Rest der Kette in der App unter <b>Menü → Leistungsanzeige</b> die Stream-Werte einblenden und am Fernseher den Spielmodus einschalten.</p>
       </section>
       <section class="section"><h2>Spieler</h2>
         <p class="lead">Virtuelle Gamepads, die RetroArch sieht. Die Lichtleiste bzw. Spieler-LEDs am Controller zeigen die Nummer.</p>

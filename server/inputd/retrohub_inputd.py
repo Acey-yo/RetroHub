@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from collections import deque
 import grp
 import json
 import logging
@@ -34,8 +35,8 @@ except ImportError:  # erlaubt Tests ohne evdev
 # ------------------------------------------------------------------ Protokoll
 MAGIC = b"RH"
 VERSION = 1
-T_HELLO, T_STATE, T_INFO, T_HEARTBEAT = 0x01, 0x02, 0x03, 0x04
-T_ACK, T_RUMBLE, T_PLAYER, T_CMD = 0x81, 0x82, 0x83, 0x84
+T_HELLO, T_STATE, T_INFO, T_HEARTBEAT, T_PONG = 0x01, 0x02, 0x03, 0x04, 0x05
+T_ACK, T_RUMBLE, T_PLAYER, T_CMD, T_PING = 0x81, 0x82, 0x83, 0x84, 0x85
 CMD_ALLOW_NEW, CMD_FORGET, CMD_DISCONNECT, CMD_REBOOT = 1, 3, 4, 5
 
 HELLO = struct.Struct("<2sBB6s3BBBB24s")       # 40 Bytes
@@ -46,6 +47,7 @@ ACK = struct.Struct("<2sBBHBB")                # 8 Bytes
 RUMBLE = struct.Struct("<2sBBBBBBH")           # 10 Bytes
 PLAYER = struct.Struct("<2sBBBBBBB")           # 9 Bytes
 CMD = struct.Struct("<2sBBBB")                 # 6 Bytes
+PING = struct.Struct("<2sBBI")                 # 8 Bytes, Antwort PONG gleich aufgebaut (ab Firmware 1.2)
 
 # Bluepad32-Bitmasken
 DPAD_UP, DPAD_DOWN, DPAD_RIGHT, DPAD_LEFT = 1, 2, 4, 8
@@ -197,6 +199,9 @@ class Esp32:
     last_seen: float = 0.0
     online: bool = True
     controllers: dict[int, Controller] = field(default_factory=dict)
+    # Funk-Laufzeit (Server -> ESP32 -> Server), letzte 30 Messungen
+    rtts: deque = field(default_factory=lambda: deque(maxlen=30))
+    pings: deque = field(default_factory=lambda: deque(maxlen=30))
 
     def ctrl(self, idx: int) -> Controller:
         if idx not in self.controllers:
@@ -249,6 +254,8 @@ class Daemon(asyncio.DatagramProtocol):
                 self._on_info(data, addr)
             elif kind == T_HEARTBEAT and len(data) >= HEARTBEAT.size:
                 self._on_heartbeat(data, addr)
+            elif kind == T_PONG and len(data) >= PING.size:
+                self._on_pong(data, addr)
         except struct.error as exc:
             log.debug("Defektes Paket von %s: %s", addr, exc)
 
@@ -344,6 +351,32 @@ class Daemon(asyncio.DatagramProtocol):
             self._nav_update(c, st)
         c.last_state = st
 
+    def _on_pong(self, data: bytes, addr) -> None:
+        esp = self._esp_for(addr)
+        if not esp:
+            return
+        _, _, _, token = PING.unpack_from(data)
+        rtt = (int(time.monotonic() * 1000) - token) & 0xFFFFFFFF
+        if rtt < 5000 and token in esp.pings:
+            esp.rtts.append(rtt)
+
+    def _ping(self, esp: Esp32) -> None:
+        if not self.transport:
+            return
+        token = int(time.monotonic() * 1000) & 0xFFFFFFFF
+        esp.pings.append(token)
+        self.transport.sendto(PING.pack(MAGIC, VERSION, T_PING, token), esp.addr)
+
+    @staticmethod
+    def _rtt_stats(esp: Esp32) -> dict:
+        if not esp.rtts:
+            return {"rtt_ms": None}
+        vals = sorted(esp.rtts)
+        answered = len(esp.rtts)
+        sent = max(len(esp.pings) - 1, 1)  # der jüngste PING kann noch unterwegs sein
+        return {"rtt_ms": esp.rtts[-1], "rtt_median": vals[len(vals) // 2], "rtt_max": vals[-1],
+                "rtt_loss": round(max(0, sent - answered) * 100 / sent)}
+
     def _deadzone(self, st: dict) -> dict:
         dz = int(512 * float(self.cfg.get("deadzone", 0.12)))
         for a, b in (("lx", "ly"), ("rx", "ry")):
@@ -438,10 +471,16 @@ class Daemon(asyncio.DatagramProtocol):
 
     # ---------- Wartung ----------
     async def housekeeping_loop(self) -> None:
+        tick = 0
         while True:
             await asyncio.sleep(1)
+            tick += 1
             now = time.monotonic()
             for esp in self.esps.values():
+                if esp.online:
+                    self._ping(esp)
+                    if tick % 5 == 0 and esp.rtts:
+                        self._status_dirty = True  # Messwerte alle 5 s an die Oberfläche
                 if esp.online and now - esp.last_seen > 5:
                     log.warning("ESP32 %s antwortet nicht mehr", esp.id)
                     esp.online = False
@@ -459,7 +498,7 @@ class Daemon(asyncio.DatagramProtocol):
         for esp in self.esps.values():
             esps.append({
                 "id": esp.id, "name": esp.name, "ip": esp.addr[0], "fw": esp.fw, "link": esp.link, "rssi": esp.rssi,
-                "online": esp.online, "uptime": esp.uptime, "free_heap": esp.free_heap,
+                "online": esp.online, "uptime": esp.uptime, "free_heap": esp.free_heap, **self._rtt_stats(esp),
                 "allow_new": not bool(esp.flags & FLAG_LOCKED),
                 "controllers": [{"index": c.idx, "connected": c.connected, "model": c.model, "bt_addr": c.bt_addr,
                                  "battery": c.battery, "pad": c.pad} for c in esp.controllers.values() if c.connected],

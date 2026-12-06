@@ -83,15 +83,45 @@ async def _session_follower() -> None:
         events.unsubscribe(q)
 
 
+async def _refresh_library() -> dict:
+    """Ordner neu einlesen, Sunshine-Apps anpassen und fehlende Cover im Hintergrund holen."""
+    stats = await asyncio.to_thread(library.scan)
+    covers.invalidate()
+    await _apply_sunshine()
+    events.publish({"type": "library", "stats": stats})
+    _start_cover_fetch()
+    return stats
+
+
+def _start_cover_fetch(system: str | None = None) -> bool:
+    if covers.fetching:
+        return False
+
+    async def run() -> None:
+        try:
+            res = await covers.fetch_missing(system)
+            if res.get("found"):
+                events.publish({"type": "covers", **res})
+        except Exception as exc:  # noqa: BLE001 – Hintergrundaufgabe darf den Dienst nicht stören
+            log.warning("Cover laden fehlgeschlagen: %s", exc)
+
+    asyncio.create_task(run())
+    return True
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     inputlink.start()
     await inputlink.configure(settings.section("input"), False)
     await apply_output(settings, DATA_DIR)
     follower = asyncio.create_task(_session_follower())
+    # Beim Start neu einlesen (schnell): neue Titelregeln greifen sofort, fehlende Cover kommen nach
     if library.count() == 0:
         await asyncio.to_thread(library.scan)
-    asyncio.create_task(_apply_sunshine())
+        asyncio.create_task(_apply_sunshine())
+        _start_cover_fetch()
+    else:
+        asyncio.create_task(_refresh_library())
     yield
     follower.cancel()
     await inputlink.stop()
@@ -379,23 +409,13 @@ async def put_settings(patch: dict):
 
 @app.post("/api/library/scan", dependencies=admin)
 async def scan():
-    stats = await asyncio.to_thread(library.scan)
-    covers.invalidate()
-    await _apply_sunshine()
-    events.publish({"type": "library", "stats": stats})
-    return stats
+    return await _refresh_library()
 
 
 @app.post("/api/library/covers", dependencies=admin)
 async def fetch_covers(system: str | None = None):
-    if covers.fetching:
+    if not _start_cover_fetch(system):
         return {"status": "läuft", **covers.progress}
-
-    async def run():
-        res = await covers.fetch_missing(system)
-        events.publish({"type": "covers", **res})
-
-    asyncio.create_task(run())
     return {"status": "gestartet"}
 
 
@@ -421,9 +441,7 @@ async def upload_rom(system: str, file: UploadFile = File(...)):
     with dest.open("wb") as fh:
         while chunk := await file.read(1 << 20):
             fh.write(chunk)
-    stats = await asyncio.to_thread(library.scan)
-    covers.invalidate()
-    events.publish({"type": "library", "stats": stats})
+    stats = await _refresh_library()
     return {"saved": str(dest), "scan": stats}
 
 

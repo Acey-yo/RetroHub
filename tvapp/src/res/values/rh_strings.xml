@@ -55,6 +55,10 @@
     <string name="rh_menu_moonlight">Moonlight-Ansicht</string>
     <string name="rh_menu_reload">Bibliothek neu laden</string>
     <string name="rh_menu_general">Einstellungen</string>
+    <string name="rh_menu_perf_on">Leistungsanzeige im Stream einblenden</string>
+    <string name="rh_menu_perf_off">Leistungsanzeige ausblenden</string>
+    <string name="rh_perf_on">Im Stream stehen jetzt oben links Netzwerk- und Dekodierzeit.</string>
+    <string name="rh_perf_off">Leistungsanzeige ausgeblendet.</string>
     <string name="rh_menu_about">RetroHub %1$s\nServer %2$s\nStreaming mit Moonlight %3$s (GPLv3)</string>
 
     <string name="rh_fav_added">„%1$s“ ist jetzt ein Favorit.</string>
