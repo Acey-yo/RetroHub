@@ -17,7 +17,7 @@ Sofanähe statt am Fire TV.
  └──────────────────────────────────┬───────────────────────────────────────────┘
                                     │  Moonlight-Protokoll (Video/Audio)
                                     ▼
- Fire TV:  RetroHub-App (Konsolen-/Spielauswahl)  →  startet Moonlight direkt ins Spiel
+ Fire TV:  RetroHub-App – Spieleauswahl mit großen Covern, Moonlight ist eingebaut
 ```
 
 ## Was drin ist
@@ -26,11 +26,11 @@ Sofanähe statt am Fire TV.
 |---|---|---|
 | Server: API, Bibliothek, Cover, Sitzungen, Sunshine-Steuerung | `server/retrohub` | im Simulationsmodus getestet |
 | Input-Daemon (ESP32 → virtuelle Gamepads, Rumble, Menü-Navigation) | `server/inputd` | Protokoll mit simuliertem ESP32 getestet |
-| Couch-Oberfläche (TV-App und im Stream) | `web/couch` | im Browser getestet (1080p und Fire-TV-Auflösung) |
+| Couch-Oberfläche im Stream (gleiche Gestaltung wie die App) | `web/couch` | im Browser getestet (1080p) |
 | Einstellungen (Handy/PC) | `web/admin` | im Browser getestet |
 | Proxmox-Skripte und Installer | `proxmox/`, `server/install.sh` | geschrieben, **noch nicht auf echter Hardware gelaufen** |
 | ESP32-Firmware (Bluepad32) | `firmware/` | wird von GitHub Actions gebaut; Flash-Seite unter acey-yo.github.io/RetroHub |
-| Fire-TV-App (Kotlin) | `tvapp/` | wird von GitHub Actions gebaut und im Release veröffentlicht |
+| Fire-TV-App (Moonlight 12.2 + RetroHub-Startseite, Java) | `tvapp/` | wird von GitHub Actions gebaut und im Release veröffentlicht |
 
 ## Was du brauchst
 
@@ -38,7 +38,7 @@ Sofanähe statt am Fire TV.
   schafft N64/PS1 mit Hochskalierung. Der Server muss im selben Netz wie der Fernseher stehen.
 - **Fernseher:** Fire TV mit **Fire OS** (4K Max, 4K Plus, Cube, TVs mit Fire TV). Geräte mit
   **Vega OS** (Fire TV Stick 4K *Select*, neuer Stick HD) können keine Apps nachladen.
-  Moonlight aus dem Amazon Appstore installieren.
+  Moonlight brauchst du nicht extra – es steckt in der RetroHub-App.
 - **Bluetooth-Empfänger:** ein klassischer ESP32 (nicht S3/C3 – die können kein Bluetooth Classic
   für PlayStation- und Switch-Controller). Empfehlung: **Olimex ESP32-POE-EA** (Ethernet, PoE,
   externe Antenne, ca. 20 €). Günstige Alternative: WT32-ETH01. Ein normales ESP32-DevKit geht auch
@@ -93,14 +93,24 @@ lädt *Bibliothek → Fehlende Cover laden* von libretro-thumbnails.
 BIOS-Dateien (z. B. `scph5501.bin` für PS1) nach `/srv/retrohub/bios/`. PCSX ReARMed (Standard für
 PS1) läuft auch ohne.
 
-### 3. Fernseher mit Moonlight koppeln
+### 3. RetroHub-App auf den Fire TV
 
-Moonlight auf dem Fire TV öffnen → Server **RetroHub** wählen → PIN erscheint → in den
-RetroHub-Einstellungen unter *Stream & Moonlight* eingeben. Danach zeigt Moonlight die App
-„RetroHub“ und – falls aktiviert – jede Konsole als eigene Kachel.
+Auf dem Fire TV die App **Downloader** installieren (Amazon Appstore), in den Entwickleroptionen
+„Apps unbekannter Herkunft“ für Downloader erlauben und als Adresse
+**`<container-ip>:8787/download/retrohub-tv.apk`** eingeben. Eine ältere RetroHub-App vorher
+deinstallieren (*Einstellungen → Anwendungen → Installierte Anwendungen verwalten*).
 
-Empfohlene Moonlight-Einstellungen: 1080p, 60 FPS, 15–25 Mbit/s (WLAN), HEVC, „Niedrigste Latenz“.
-Fire TV am besten im 5-GHz-WLAN oder per LAN-Adapter.
+Beim ersten Start sucht die App den Server im Heimnetz und koppelt sich selbst mit Sunshine – keine
+PIN nötig (abschaltbar unter *Stream & Moonlight*). Ein Spiel wählen, OK drücken: Der Stream startet
+direkt in der App. Spiel beenden (RetroArch-Menü oder Hotkey) bringt dich zurück zur Auswahl.
+
+Bedienung mit Fernbedienung oder Controller am ESP32: Steuerkreuz, **OK/A** spielen, **Menü/Start**
+Favorit und Einstellungen, **⏪ ⏩ bzw. L1 R1** springen im Alphabet, **Play/Pause bzw. X** sucht.
+Stream-Einstellungen (Auflösung, Bitrate) im Menü; empfohlen: 1080p, 60 FPS, 15–25 Mbit/s im WLAN,
+HEVC. Fire TV am besten im 5-GHz-WLAN oder per LAN-Adapter.
+
+Andere Geräte (PC, Handy, Android-TV) gehen weiter mit dem normalen Moonlight: Server **RetroHub**
+wählen und die angezeigte PIN in den Einstellungen unter *Stream & Moonlight* eingeben.
 
 ### 4. ESP32 flashen
 
@@ -109,31 +119,19 @@ Am Computer in Chrome oder Edge **https://acey-yo.github.io/RetroHub/** öffnen,
 normale ESP32-Board) fragt die Seite direkt nach WLAN-Name und Passwort. Der Empfänger findet
 RetroHub per Broadcast und erscheint unter *Controller*. Details und Selbstbauen: [`firmware/README.md`](firmware/README.md).
 
-### 5. Fire-TV-App
-
-1. Fire TV: *Einstellungen → Mein Fire TV → Entwickleroptionen → Apps unbekannter Herkunft* für
-   die App *Downloader* erlauben (Downloader aus dem Appstore installieren).
-2. In Downloader (Startseite, Feld *Enter a URL*) die Adresse
-   **`<container-ip>:8787/download/retrohub-tv.apk`** eingeben – die APK wird geladen und
-   installiert.
-3. RetroHub starten; die App findet den Server oder fragt nach der Adresse.
-
-Mehr dazu: [`tvapp/README.md`](tvapp/README.md).
-
 ## Bedienung
 
 **Auswahl (TV-App und im Stream)** – Tastensymbole nach Position, gilt für Xbox, PlayStation und Switch:
 
-| Taste | Wirkung |
-|---|---|
-| Steuerkreuz / linker Stick | Spiele im Regal bzw. Konsolen oben wechseln |
-| unten (A / Kreuz / B) | Spiel starten |
-| rechts (B / Kreis / A) | zurück zur Konsolenleiste |
-| oben (Y / Dreieck / X) | Favorit an/aus |
-| L1 / R1 | vorherige/nächste Konsole |
-| Start, Home | Menü (zufälliges Spiel, Stream beenden …) |
-
-Die Fire-TV-Fernbedienung funktioniert genauso (Steuerkreuz, OK, Zurück, Menü-Taste).
+| Taste | Fernbedienung | Wirkung |
+|---|---|---|
+| Steuerkreuz / linker Stick | Steuerkreuz | Cover wählen; oben in die Konsolen-Filter, rechts an den Rand in die A–Z-Leiste |
+| unten (A / Kreuz / B) | OK | Spiel starten bzw. fortsetzen |
+| rechts (B / Kreis / A) | Zurück | zurück zu den Filtern, dann zu „Alle“ |
+| links (X / Quadrat / Y) | Play/Pause | Suchen (im Stream mit Bildschirmtastatur) |
+| oben (Y / Dreieck / X) | – | Favorit an/aus |
+| L1 / R1 | ⏪ / ⏩ | zum vorherigen/nächsten Anfangsbuchstaben |
+| Start, Home | Menü ☰ | Menü (Favorit, laufendes Spiel beenden, Stream-Einstellungen …) |
 
 **Im Spiel** (Select gedrückt halten, umstellbar auf Home):
 
@@ -157,7 +155,7 @@ Stream bleibt, schaltet *Nach Spielende zurück zur Spieleauswahl im Stream* ein
   Cover ersetzen, BIOS-Status.
 - **Controller:** ESP32-Empfänger, verbundene Controller, feste Spieler-Slots, neue Controller
   sperren, Kopplungen löschen, Vibrationstest, Totzone.
-- **Stream & Moonlight:** Fernseher koppeln/entkoppeln, Auflösung, FPS, Encoder, HEVC, Bitrate.
+- **Stream & Moonlight:** Geräte koppeln/entkoppeln, automatisches Koppeln der App, Auflösung, FPS, Encoder, HEVC, Bitrate.
 - **Emulation:** Bildfilter (Röhren-TV, LCD), Seitenverhältnis, Run-Ahead, Spielstände, Hotkeys.
 - **System:** Ordner, Protokolle.
 
@@ -200,10 +198,10 @@ server/
   bin/              retrohub-session (von Sunshine gestartet)
   deploy/           systemd-Units, Sway-Konfiguration, udev-Regel, RetroArch-Autoconfig
   tools/            fake_esp32.py – ESP32-Simulator zum Testen
-web/couch           Couch-Oberfläche
+web/couch           Spieleauswahl im Stream (wie die App)
 web/admin           Einstellungen
 firmware/           ESP32-Firmware (ESP-IDF 5.4 + Bluepad32 4.2.0)
-tvapp/              Fire-TV-App
+tvapp/              Fire-TV-App (Moonlight + RetroHub-Startseite)
 docs/PROTOKOLL.md   UDP-Protokoll ESP32 ↔ Server
 ```
 
@@ -211,8 +209,14 @@ docs/PROTOKOLL.md   UDP-Protokoll ESP32 ↔ Server
 
 | Problem | Prüfen |
 |---|---|
-| Moonlight findet den Server nicht | Sunshine läuft? `systemctl --user status retrohub-sunshine` als Benutzer retrohub; Ports 47984–48010 im LAN offen |
+| App oder Moonlight findet den Server nicht | Sunshine läuft? `systemctl --user status retrohub-sunshine` als Benutzer retrohub; Ports 47984–48010 im LAN offen |
 | Schwarzes Bild | `journalctl --user -u retrohub-sway` – Render-Node vorhanden? `vainfo --display drm --device /dev/dri/renderD128` |
 | Ruckeln | Unter *Übersicht* muss „Hardware-Encoder (VA-API)“ grün sein; Bitrate senken; Fire TV per 5 GHz |
 | Controller reagiert im Spiel nicht | *Controller*: ist ein Spieler zugewiesen? `ls /run/udev/data | head` im Container (udev-Brücke aktiv?) |
 | ESP32 taucht nicht auf | Serielle Konsole: `idf.py monitor`; Broadcast im LAN erlaubt? Sonst Server-IP in der Firmware fest eintragen |
+
+## Lizenzen
+
+Die Fire-TV-App baut auf [Moonlight](https://github.com/moonlight-stream/moonlight-android) auf und
+steht deshalb unter der GPLv3 (Details in [`tvapp/README.md`](tvapp/README.md)). Archivo: SIL Open
+Font License. Bluepad32/BTstack: siehe [`firmware/README.md`](firmware/README.md).

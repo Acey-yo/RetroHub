@@ -4,46 +4,75 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RetroHub</title>
+  <link rel="icon" href="/couch/icon-192.png">
   <link rel="stylesheet" href="/shared/fonts.css">
   <link rel="stylesheet" href="couch.css">
 </head>
 <body>
-  <div class="room" id="room">
-    <div class="backdrop" id="backdrop" aria-hidden="true"></div>
-
-    <nav class="rail" id="rail" aria-label="Konsolen"></nav>
-
-    <header class="masthead">
-      <h1 class="console-name" id="consoleName">RetroHub</h1>
-      <p class="console-facts" id="consoleFacts"></p>
-    </header>
-
-    <section class="hero" id="hero" aria-live="polite">
-      <h2 class="game-title" id="gameTitle"></h2>
-      <dl class="game-facts" id="gameFacts"></dl>
-      <p class="game-desc" id="gameDesc"></p>
-    </section>
-
-    <section class="shelf" aria-label="Spiele">
-      <div class="shelf-track" id="shelf"></div>
-      <div class="shelf-board" aria-hidden="true"></div>
-    </section>
-
-    <footer class="hints" id="hints"></footer>
+  <div class="bg" aria-hidden="true">
+    <div class="bg-img" id="bgA"></div>
+    <div class="bg-img" id="bgB"></div>
+    <div class="bg-scrim"></div>
   </div>
 
-  <div class="overlay" id="menu" hidden>
-    <div class="menu-panel">
-      <h2 class="menu-title">Menü</h2>
-      <ul class="menu-list" id="menuList"></ul>
+  <main class="app" id="app">
+    <header class="topbar">
+      <div class="brand"><img src="mark.png" alt="">RetroHub</div>
+      <nav class="chips" id="chips" aria-label="Konsolen"></nav>
+      <label class="search" id="searchBox">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <input id="search" type="text" placeholder="Spiel suchen" autocomplete="off" spellcheck="false">
+        <kbd class="pad-only">X</kbd>
+      </label>
+      <button class="round" id="settingsBtn" type="button" aria-label="Menü">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+      </button>
+    </header>
+
+    <section class="info" aria-live="polite">
+      <div class="info-text">
+        <h1 id="title"></h1>
+        <p class="meta"><span class="dot" id="dot"></span><span class="sys" id="sys"></span><span id="meta"></span></p>
+      </div>
+      <div class="hints" id="hints"></div>
+    </section>
+
+    <section class="library" aria-label="Spiele">
+      <div class="viewport" id="viewport"><div class="track" id="track"></div></div>
+      <div class="rail" id="rail" aria-label="Alphabet"></div>
+      <p class="empty" id="empty" hidden></p>
+    </section>
+  </main>
+
+  <div class="bubble" id="bubble" aria-hidden="true"></div>
+  <div class="toast glass" id="toast" role="status"></div>
+
+  <div class="layer launch" id="launch" hidden>
+    <div class="launch-box">
+      <div class="launch-tile" id="launchTile"><img id="launchCover" alt=""></div>
+      <div class="launch-text">
+        <p class="launch-sys" id="launchSys"></p>
+        <h2 id="launchTitle"></h2>
+        <div class="progress"><span></span></div>
+        <p class="launch-status" id="launchStatus"></p>
+      </div>
     </div>
   </div>
 
-  <div class="overlay launching" id="launching" hidden>
-    <p class="launching-text" id="launchingText"></p>
+  <div class="layer" id="menu" hidden>
+    <div class="glass menu-panel">
+      <h2 id="menuTitle"></h2>
+      <p class="menu-sub" id="menuSub"></p>
+      <div class="menu-items" id="menuItems"></div>
+    </div>
   </div>
 
-  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="layer" id="keyboard" hidden>
+    <div class="glass kb-panel">
+      <div class="kb-input" id="kbInput"></div>
+      <div class="kb-keys" id="kbKeys"></div>
+    </div>
+  </div>
 
   <script src="couch.js"></script>
 </body>

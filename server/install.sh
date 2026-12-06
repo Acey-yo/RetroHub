@@ -261,8 +261,7 @@ $(printf '\033[1;32m')RetroHub ist installiert.$(printf '\033[0m')
 
 Nächste Schritte:
   1. ROMs in den Netzwerkordner kopieren, dann „Bibliothek > Jetzt scannen“.
-  2. Moonlight auf dem Fire TV öffnen, Server „RetroHub“ wählen, PIN unter
-     „Stream & Moonlight“ eingeben.
-  3. RetroHub-App auf dem Fire TV: Downloader-App, Adresse $IP:8787/download/retrohub-tv.apk
+  2. RetroHub-App auf dem Fire TV: Downloader-App, Adresse $IP:8787/download/retrohub-tv.apk
+     (Moonlight ist eingebaut, die App koppelt sich selbst).
   Später aktualisieren:  retrohub-update
 EOF

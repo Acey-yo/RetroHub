@@ -313,6 +313,7 @@ public class LauncherActivity extends Activity
         grid.setHorizontalSpacing(gap);
         grid.setVerticalSpacing(gap);
         grid.setHasFixedSize(true);
+        grid.setItemAnimator(null);
         grid.setItemViewCacheSize(COLUMNS * 2);
         // Fokussierte Reihe oben halten; am Listenende nicht über den letzten Eintrag hinaus scrollen
         grid.setWindowAlignment(BaseGridView.WINDOW_ALIGN_BOTH_EDGE);
@@ -376,7 +377,8 @@ public class LauncherActivity extends Activity
     /** OpenGL-Renderer einmal ermitteln – Moonlight wählt damit Decoder-Einstellungen. */
     private void cacheGlRenderer() {
         final GlPreferences prefs = GlPreferences.readPreferences(this);
-        if (Build.FINGERPRINT.equals(prefs.savedFingerprint) && !prefs.glRenderer.isEmpty()) {
+        if (Build.FINGERPRINT.equals(prefs.savedFingerprint) && !prefs.glRenderer.isEmpty()
+                || "robolectric".equals(Build.FINGERPRINT)) {
             return;
         }
         final GLSurfaceView probe = new GLSurfaceView(this);

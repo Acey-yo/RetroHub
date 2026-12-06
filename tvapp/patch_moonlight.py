@@ -42,6 +42,14 @@ def main() -> int:
         }}
     }}
 """
+    signing += """
+    // RETROHUB-PATCH: Oberflächentests (Robolectric) mit echten Ressourcen
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
+"""
     s, n = re.subn(r"(android\s*\{\n)", lambda m: m.group(1) + signing, s, count=1)
     if n != 1:
         raise SystemExit("android-Block nicht gefunden")
@@ -72,13 +80,24 @@ def main() -> int:
         raise SystemExit("productFlavors-Block nicht gefunden")
 
     s, n = re.subn(r"(dependencies\s*\{\n)",
-                   lambda m: m.group(1) + f"    {MARK}\n    retrohubImplementation 'androidx.leanback:leanback:1.0.0'\n",
+                   lambda m: m.group(1) + f"    {MARK}\n    retrohubImplementation 'androidx.leanback:leanback:1.0.0'\n"
+                   "    testRetrohubImplementation 'junit:junit:4.13.2'\n"
+                   "    testRetrohubImplementation 'org.robolectric:robolectric:4.14.1'\n"
+                   "    testRetrohubImplementation 'androidx.test:core:1.6.1'\n",
                    s, count=1)
     if n != 1:
         raise SystemExit("dependencies-Block nicht gefunden")
 
     # Der Release-Build hängt ".unofficial" an Moonlights App-ID; für RetroHub die eigene ID behalten
     s += f"""
+{MARK}: Testfehler vollständig im Build-Protokoll zeigen
+tasks.withType(Test).configureEach {{
+    testLogging {{
+        events "failed", "passed"
+        exceptionFormat "full"
+    }}
+}}
+
 {MARK}: eigene App-ID ohne Moonlight-Suffix
 androidComponents {{
     onVariants(selector().all()) {{ variant ->

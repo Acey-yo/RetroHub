@@ -30,14 +30,16 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('tvapp/MOONLIGHT_VERSION', 'tvapp/patch_moonlight.py') }}
           restore-keys: gradle-${{ runner.os }}-
       # Android SDK ist auf den GitHub-Runnern vorinstalliert (ANDROID_HOME); fehlende Teile (NDK, Plattform) lädt Gradle
-      - name: APK bauen
+      - name: Oberfläche testen und APK bauen
+        env:
+          RUN_TESTS: "1"
         run: |
           ./tvapp/build.sh
           cp tvapp/out/retrohub-tv.apk retrohub-tv.apk
       - name: APK prüfen
         run: |
           AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)aapt2"
-          "$AAPT2" dump badging retrohub-tv.apk | grep -E "^(package|launchable-activity|leanback-launchable|application-label|sdkVersion|native-code)"
+          "$AAPT2" dump badging retrohub-tv.apk | grep -E "^(package|launchable-activity|leanback-launchable|application-label:|minSdkVersion|targetSdkVersion|native-code)"
       - uses: actions/upload-artifact@v4
         with:
           name: tvapp

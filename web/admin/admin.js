@@ -142,7 +142,7 @@
   // ------------------------------------------------------------ Übersicht
   async function viewOverview() {
     main.innerHTML = `<div id="nowBox"></div>
-      <section class="section"><h2>Zustand</h2><p class="lead">Alles grün? Dann kannst du in Moonlight auf dem Fernseher loslegen.</p>
+      <section class="section"><h2>Zustand</h2><p class="lead">Alles grün? Dann kannst du in der RetroHub-App auf dem Fernseher loslegen.</p>
       <div class="panel" id="diag"><div class="empty-note">Prüfe …</div></div></section>
       <section class="section"><h2>Schnellzugriff</h2>
         <div class="actions">

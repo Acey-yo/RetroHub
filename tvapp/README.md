@@ -1,51 +1,68 @@
 # RetroHub für Fire TV
 
-Kleine Android-TV-App: zeigt die Couch-Oberfläche des RetroHub-Servers im Vollbild und übergibt beim
-Spielstart an **Moonlight**. Dafür nutzt sie Moonlights offene Shortcut-Schnittstelle
-(`com.limelight.ShortcutTrampoline` mit den Extras `Name` = Servername und `AppName` = App) –
-Moonlight verbindet sich dann ohne Umweg in den Stream. Endet das Spiel, endet der Stream und du bist
-zurück in RetroHub.
+Eine App für alles: Spieleauswahl mit großen Covern und eingebautes Moonlight für den Stream.
 
-Voraussetzungen auf dem Fire TV:
-- Fire OS (kein Vega OS, siehe Haupt-README)
-- Moonlight aus dem Amazon Appstore, einmal mit RetroHub gekoppelt
+- **Startseite:** Hintergrund in den Farben des gewählten Spiels, Glas-Optik, große Cover im Raster,
+  Filter nach Konsole, Favoriten und *Zuletzt gespielt*, Suche, A–Z-Leiste rechts.
+- **Stream:** Moonlight 12.2 ist eingebaut. OK auf einem Spiel startet den Stream direkt; läuft das
+  Spiel noch (Stream nur getrennt), wird es fortgesetzt statt neu gestartet.
+- **Koppeln:** automatisch beim ersten Start – die App erzeugt eine PIN und RetroHub trägt sie in
+  Sunshine ein. Ist das in den Einstellungen abgeschaltet, zeigt die App die PIN zum Eintippen.
+- **Bedienung:** Fernbedienung oder Controller am ESP32 (die Navigation kommt dann über den Server).
 
-## Fertige APK
+| Taste | Fernbedienung | Controller |
+|---|---|---|
+| Spielen / Fortsetzen | OK | A |
+| Zurück | Zurück | B |
+| Menü (Favorit, Stream-Einstellungen, Server, Neu koppeln) | Menü ☰ | Start |
+| Im Alphabet springen | ⏪ ⏩ | L1 R1 |
+| Suchen | Play/Pause | X |
+| Favorit | – | Y |
 
-Jedes Release enthält `retrohub-tv.apk`. Der RetroHub-Server lädt sie beim Installieren mit und
-liefert sie unter **`http://<container-ip>:8787/download/retrohub-tv.apk`** aus – diese Adresse tippst du in der
-Downloader-App auf dem Fire TV ein. Direkt von GitHub:
-`https://github.com/Acey-yo/RetroHub/releases/latest/download/retrohub-tv.apk`
+## Installieren
 
-## APK selbst bauen
+1. Alte RetroHub-App deinstallieren, falls vorhanden (andere Signatur):
+   *Einstellungen → Anwendungen → Installierte Anwendungen verwalten → RetroHub → Deinstallieren*.
+2. App **Downloader** aus dem Amazon Appstore, in den Entwickleroptionen „Apps unbekannter Herkunft“
+   für Downloader erlauben (Entwickleroptionen erscheinen nach 7× Tippen auf
+   *Mein Fire TV → Info → Name des Geräts*).
+3. In Downloader **`<container-ip>:8787/download/retrohub-tv.apk`** eingeben.
+   Direkt von GitHub: `https://github.com/Acey-yo/RetroHub/releases/latest/download/retrohub-tv.apk`
 
-**Ohne eigene Entwicklungsumgebung:** Repository auf GitHub hochladen – der Workflow
-`.github/workflows/build.yml` baut die APK bei jedem Push. Danach unter *Actions* → Lauf →
-*Artifacts* → `retrohub-tv-apk` herunterladen.
+Das separate Moonlight aus dem Appstore wird nicht mehr gebraucht und kann weg.
 
-**Mit Android Studio:** Ordner `tvapp` öffnen, *Build → Build APK(s)*.
+## Aufbau
 
-**Kommandozeile** (Android SDK installiert, `ANDROID_HOME` gesetzt):
+Die App ist eine Produkt-Variante (`retrohub`) von
+[moonlight-android](https://github.com/moonlight-stream/moonlight-android). Moonlight selbst bleibt
+unverändert; dazu kommen nur:
+
+| Datei | Zweck |
+|---|---|
+| `MOONLIGHT_VERSION` | welcher Moonlight-Stand (Git-Tag) gebaut wird |
+| `src/` | Code und Ressourcen der Variante (wird nach `app/src/retrohub` kopiert) |
+| `src/java/de/retrohub/tv/LauncherActivity.java` | Startseite: Raster, Filter, Suche, A–Z, Menü |
+| `src/java/de/retrohub/tv/MoonlightLink.java` | Sunshine-Rechner anlegen, koppeln, Stream starten |
+| `src/java/de/retrohub/tv/ImageLoader.java` | Cover laden (Speicher- und Platten-Cache, neueste zuerst) |
+| `src/java/de/retrohub/tv/NavSocket.java` | Controller-Navigation und Statusmeldungen vom Server |
+| `patch_moonlight.py` | trägt Variante, App-ID `de.retrohub.tv`, Signatur und Leanback ein |
+| `build.sh` | holt Moonlight, baut die Variante, legt `out/retrohub-tv.apk` ab |
+| `retrohub.keystore` | feste Signatur, damit Updates ohne Deinstallation klappen |
+
+Moonlights eigene Computer-Ansicht ist über *Menü → Moonlight-Ansicht* erreichbar.
+
+## Selbst bauen
+
+GitHub Actions baut die APK bei jedem Push (Workflow `build.yml`, Job `tvapp`). Lokal:
+
 ```bash
-cd tvapp && ./gradlew assembleRelease
-# Ergebnis: app/build/outputs/apk/release/app-release.apk
+# JDK 17+, Android SDK (ANDROID_HOME), git, Python 3 – NDK und Plattform lädt Gradle selbst
+./tvapp/build.sh
+# Ergebnis: tvapp/out/retrohub-tv.apk
 ```
 
-Die Release-APK ist mit dem Debug-Schlüssel signiert – für eigene Geräte reicht das.
+## Lizenz
 
-## Auf den Fire TV bringen
-
-1. Fire TV: *Einstellungen → Mein Fire TV → Entwickleroptionen* → *ADB-Debugging* an und
-   *Apps unbekannter Herkunft* für den Installationsweg erlauben (Entwickleroptionen erscheinen
-   nach 7× Tippen auf *Info → Name des Geräts*).
-2. Entweder per ADB vom PC: `adb connect <fire-tv-ip>` und `adb install app-release.apk`
-3. oder mit der App *Downloader*: Adresse `<container-ip>:8787/download/retrohub-tv.apk` eingeben.
-
-## Bedienung
-
-- Beim ersten Start: Server-Adresse eingeben (z. B. `192.168.40.50` – Port 8787 ergänzt die App)
-  oder *Im Netz suchen*.
-- Fernbedienung: Steuerkreuz, OK = Spielen, Zurück, Menü-Taste = Menü.
-- Controller am ESP32 steuern die Auswahl über den Server mit.
-- Server-Adresse ändern: Menü → *Server-Adresse ändern*, oder bei „Server nicht erreichbar“ die
-  Menü-Taste drücken.
+Moonlight steht unter der GPLv3, deshalb gilt die GPLv3 auch für die gebaute App. Der vollständige
+Quelltext sind dieser Ordner und der Moonlight-Stand aus `MOONLIGHT_VERSION`. Die Schrift Archivo
+steht unter der SIL Open Font License (`src/assets/fonts/OFL-Archivo.txt`).

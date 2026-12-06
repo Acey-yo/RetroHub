@@ -39,7 +39,7 @@ ADMIN_TOKEN = os.environ.get("RETROHUB_ADMIN_TOKEN", "")
 REPO = os.environ.get("RETROHUB_REPO", "Acey-yo/RetroHub")
 DOWNLOAD_DIR = DATA_DIR / "download"
 DOWNLOADS = {
-    "retrohub-tv.apk": "Fire-TV-App",
+    "retrohub-tv.apk": "Fire-TV-App (Moonlight eingebaut)",
     "retrohub-esp32-olimex-poe.bin": "ESP32-Firmware Olimex ESP32-POE",
     "retrohub-esp32-wt32-eth01.bin": "ESP32-Firmware WT32-ETH01",
     "retrohub-esp32-wifi.bin": "ESP32-Firmware WLAN (jedes ESP32-Board)",

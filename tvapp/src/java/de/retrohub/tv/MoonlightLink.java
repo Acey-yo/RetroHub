@@ -66,6 +66,9 @@ final class MoonlightLink {
     private final ServiceConnection connection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
+            if (!(service instanceof ComputerManagerService.ComputerManagerBinder)) {
+                return;
+            }
             final ComputerManagerService.ComputerManagerBinder local = (ComputerManagerService.ComputerManagerBinder) service;
             new Thread(new Runnable() {
                 @Override

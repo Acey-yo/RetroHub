@@ -101,7 +101,7 @@ final class ImageLoader {
             if (HttpResponseCache.getInstalled() == null) {
                 HttpResponseCache.install(new File(c.getCacheDir(), "rh-http"), 96L * 1024 * 1024);
             }
-        } catch (IOException ignored) {
+        } catch (IOException | RuntimeException ignored) {
             // ohne Platten-Cache geht es auch
         }
     }

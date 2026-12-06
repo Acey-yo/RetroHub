@@ -12,7 +12,7 @@ WORK="$HERE/build/moonlight"
 if [ -d "$WORK/.git" ] && [ "$(git -C "$WORK" describe --tags --exact-match 2>/dev/null || true)" = "$ML_VERSION" ]; then
   echo "==> Moonlight $ML_VERSION vorhanden, setze Änderungen zurück"
   git -C "$WORK" checkout -- .
-  git -C "$WORK" clean -fdq app/src/retrohub || true
+  git -C "$WORK" clean -fdq app/src/retrohub app/src/testRetrohub || true
 else
   echo "==> Lade Moonlight $ML_VERSION"
   rm -rf "$WORK"
@@ -21,10 +21,16 @@ else
 fi
 
 echo "==> RetroHub-Variante einbauen"
-rm -rf "$WORK/app/src/retrohub"
+rm -rf "$WORK/app/src/retrohub" "$WORK/app/src/testRetrohub"
 cp -r "$HERE/src" "$WORK/app/src/retrohub"
+cp -r "$HERE/test" "$WORK/app/src/testRetrohub"
 cp "$HERE/retrohub.keystore" "$WORK/app/retrohub.keystore"
 python3 "$HERE/patch_moonlight.py" "$WORK" "$RH_VERSION" "$ML_VERSION"
+
+if [ "${RUN_TESTS:-0}" = "1" ]; then
+  echo "==> Oberflächentests (Robolectric)"
+  (cd "$WORK" && ./gradlew --no-daemon --console=plain testRetrohubDebugUnitTest)
+fi
 
 echo "==> Bauen"
 (cd "$WORK" && ./gradlew --no-daemon --console=plain assembleRetrohubRelease "$@")
