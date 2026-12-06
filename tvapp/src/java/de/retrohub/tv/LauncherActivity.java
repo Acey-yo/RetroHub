@@ -936,10 +936,10 @@ public class LauncherActivity extends Activity
                         return;
                     }
                     grid.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                    // nur wenn seither niemand den Fokus bewegt hat (navigate/Suche heben den Wunsch auf)
                     if (gridFocusPending) {
                         gridFocusPending = false;
-                        View f = focusedView();
-                        if (!overlayOpen() && (f == null || f == grid || gridPosition(f) >= 0)) {
+                        if (!overlayOpen()) {
                             focusGrid();
                         }
                     }
@@ -949,6 +949,7 @@ public class LauncherActivity extends Activity
     }
 
     private void focusActiveChip() {
+        gridFocusPending = false;
         View chip = query.isEmpty() ? tabs.findViewWithTag(tab) : null;
         if (chip == null && !query.isEmpty()) {
             search.requestFocus();
@@ -968,6 +969,7 @@ public class LauncherActivity extends Activity
         if (overlayOpen()) {
             return;
         }
+        gridFocusPending = false;
         search.requestFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (imm != null) {

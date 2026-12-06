@@ -203,9 +203,10 @@ public class LauncherActivityTest {
         try {
             waitFor(() -> focus(a) != null && grid.findContainingItemView(focus(a)) != null, "Raster fokussiert");
         } catch (AssertionError e) {
+            View before = focus(a);
             View c0 = grid.getChildAt(0);
             boolean again = c0.requestFocus();
-            throw new AssertionError(e.getMessage() + " – Fokus " + focus(a) + " / " + a.getCurrentFocus()
+            throw new AssertionError(e.getMessage() + " – Fokus vorher " + before + ", nachher " + focus(a)
                     + ", Touch " + grid.isInTouchMode() + ", Fenster " + a.hasWindowFocus()
                     + ", Kachel fokussierbar " + c0.isFocusable() + "/" + c0.isFocusableInTouchMode()
                     + " shown=" + c0.isShown() + " enabled=" + c0.isEnabled() + " requestFocus=" + again
