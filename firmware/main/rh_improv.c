@@ -29,18 +29,22 @@ enum { ERR_NONE = 0x00, ERR_INVALID = 0x01, ERR_UNKNOWN_CMD = 0x02, ERR_CONNECT 
 enum { CMD_WIFI = 0x01, CMD_STATE = 0x02, CMD_INFO = 0x03, CMD_SCAN = 0x04 };
 
 static void send_packet(uint8_t type, const uint8_t* data, uint8_t len) {
-    uint8_t buf[11 + 255];
-    memcpy(buf, "IMPROV", 6);
-    buf[6] = IMPROV_VERSION;
-    buf[7] = type;
-    buf[8] = len;
-    memcpy(buf + 9, data, len);
+    // Der Browser liest zeilenweise: ein Paket muss am Zeilenanfang stehen, daher vorn '\n'.
+    // uart_write_bytes schreibt den Puffer am Stück, Log-Ausgaben können ihn nicht zerteilen.
+    uint8_t buf[12 + 255];
+    uint8_t* p = buf + 1;
+    buf[0] = '\n';
+    memcpy(p, "IMPROV", 6);
+    p[6] = IMPROV_VERSION;
+    p[7] = type;
+    p[8] = len;
+    memcpy(p + 9, data, len);
     uint8_t sum = 0;
     for (int i = 0; i < 9 + len; i++)
-        sum += buf[i];
-    buf[9 + len] = sum;
-    buf[10 + len] = '\n';
-    uart_write_bytes(IMPROV_UART, (const char*)buf, 11 + len);
+        sum += p[i];
+    p[9 + len] = sum;
+    p[10 + len] = '\n';
+    uart_write_bytes(IMPROV_UART, (const char*)buf, 12 + len);
 }
 
 static void send_state(uint8_t state) {
@@ -98,7 +102,7 @@ static void handle_rpc(const uint8_t* d, uint8_t len) {
             if (rh_net_wait_ip(20000)) {
                 send_state(ST_PROVISIONED);
                 send_result(CMD_WIFI, NULL, 0);
-                ESP_LOGI(TAG, "WLAN eingerichtet: %s", ssid);
+                ESP_LOGW(TAG, "WLAN eingerichtet: %s", ssid);
             } else {
                 send_error(ERR_CONNECT);
                 send_state(ST_READY);
@@ -193,7 +197,7 @@ void rh_improv_start(void) {
     // Log-Ausgaben ebenfalls über den Treiber schicken, damit sie Improv-Pakete nicht zerschneiden
     uart_vfs_dev_use_driver(IMPROV_UART);
     xTaskCreatePinnedToCore(improv_task, "improv", 4096, NULL, 5, NULL, 1);
-    ESP_LOGI(TAG, "Improv Serial bereit (WLAN-Einrichtung über die Flash-Seite)");
+    ESP_LOGW(TAG, "Improv Serial bereit (WLAN-Einrichtung über die Flash-Seite)");
 }
 
 #else

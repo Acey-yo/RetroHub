@@ -7,7 +7,8 @@ board="${1:?Board angeben: olimex-poe, wt32-eth01 oder wifi}"
 case "$board" in
   olimex-poe) echo "CONFIG_RH_NET_ETH_OLIMEX=y" > board.defaults ;;
   wt32-eth01) echo "CONFIG_RH_NET_ETH_WT32=y" > board.defaults ;;
-  wifi)       printf 'CONFIG_RH_NET_WIFI=y\nCONFIG_BLUEPAD32_USB_CONSOLE_ENABLE=n\n' > board.defaults ;;
+  # WLAN: serielle Schnittstelle gehört Improv, daher Konsole aus und wenig Log-Ausgaben
+  wifi)       printf 'CONFIG_RH_NET_WIFI=y\nCONFIG_BLUEPAD32_USB_CONSOLE_ENABLE=n\nCONFIG_BLUEPAD32_LOG_LEVEL_ERROR=y\nCONFIG_LOG_DEFAULT_LEVEL_WARN=y\n' > board.defaults ;;
   *) echo "Unbekanntes Board $board" >&2; exit 1 ;;
 esac
 rm -rf build sdkconfig
