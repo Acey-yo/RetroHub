@@ -1,5 +1,5 @@
 # Baut Fire-TV-App und ESP32-Firmware.
-#  - jeder Push auf main: Builds + Flash-Seite (GitHub Pages) aktualisieren
+#  - jeder Push auf main: Builds + Flash-Seite (Branch gh-pages) aktualisieren
 #  - Tag v*: zusätzlich GitHub-Release mit APK und Firmware
 name: Build
 
@@ -11,75 +11,11 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
-
-jobs:
-  tvapp:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@v3
-      - name: APK bauen
-        working-directory: tvapp
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk ../retrohub-tv.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tvapp
-          path: retrohub-tv.apk
-
-  firmware:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        board: [olimex-poe, wt32-eth01]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Bluepad32 holen und BTstack einbinden
-        run: ./firmware/setup.sh
-      - name: Firmware bauen
-        uses: espressif/esp-idf-ci-action@v1
-        with:
-          esp_idf_version: v5.4.2
-          target: esp32
-          path: firmware
-          command: ./ci-build.sh ${{ matrix.board }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: firmware-${{ matrix.board }}
-          path: firmware/retrohub-esp32-${{ matrix.board }}.bin
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tvapp, firmware]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/retrohub-tv.apk
-            dist/retrohub-esp32-olimex-poe.bin
-            dist/retrohub-esp32-wt32-eth01.bin
-          generate_release_notes: true
-
   pages:
+    # Flash-Seite für den ESP32 auf den Branch gh-pages legen (GitHub Pages)
     if: github.ref == 'refs/heads/main'
     needs: [firmware]
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -93,9 +29,10 @@ jobs:
           cp site/* _site/
           cp -r web/shared/fonts web/shared/fonts.css _site/shared/
           cp dist/*.bin _site/
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+          touch _site/.nojekyll
+      - uses: peaceiris/actions-gh-pages@v4
         with:
-          path: _site
-      - id: deploy
-        uses: actions/deploy-pages@v4
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: _site
+          publish_branch: gh-pages
+          force_orphan: true
