@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="600dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/rh_glass"
+        android:orientation="vertical"
+        android:padding="36dp">
+
+        <TextView
+            android:id="@+id/rh_setup_brand"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:drawableStart="@drawable/rh_mark"
+            android:drawablePadding="12dp"
+            android:gravity="center_vertical"
+            android:text="@string/rh_app_name"
+            android:textColor="@color/rh_text"
+            android:textSize="36sp" />
+
+        <TextView
+            android:id="@+id/rh_setup_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingMultiplier="1.2"
+            android:text="@string/rh_setup_searching"
+            android:textColor="@color/rh_text_2"
+            android:textSize="17sp" />
+
+        <ProgressBar
+            android:id="@+id/rh_setup_progress"
+            style="@android:style/Widget.Material.ProgressBar.Horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:indeterminate="true"
+            android:indeterminateTint="#FFFFFFFF" />
+
+        <LinearLayout
+            android:id="@+id/rh_setup_found"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:text="@string/rh_setup_manual"
+            android:textColor="@color/rh_text_3"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/rh_setup_address"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@drawable/rh_glass_pill"
+                android:hint="@string/rh_setup_address_hint"
+                android:imeOptions="actionGo|flagNoExtractUi"
+                android:inputType="textUri"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:singleLine="true"
+                android:textColor="@color/rh_text"
+                android:textColorHint="@color/rh_text_3"
+                android:textSize="17sp" />
+
+            <TextView
+                android:id="@+id/rh_setup_connect"
+                style="@style/RhButton"
+                android:layout_width="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginTop="0dp"
+                android:text="@string/rh_setup_connect" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/rh_setup_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:lineSpacingMultiplier="1.15"
+            android:textColor="#FFFFB4A8"
+            android:textSize="15sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/rh_setup_rescan"
+            style="@style/RhButton"
+            android:layout_marginTop="16dp"
+            android:text="@string/rh_setup_rescan" />
+    </LinearLayout>
+</FrameLayout>

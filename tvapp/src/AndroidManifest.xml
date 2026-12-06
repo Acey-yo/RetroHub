@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  RetroHub-Variante von Moonlight: eigene Startseite, eigenes Symbol. Moonlights eigene
+  Computer-Ansicht bleibt erreichbar (Menü -> Moonlight-Ansicht), erscheint aber nicht mehr
+  als zweites Symbol im Launcher.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:banner="@drawable/rh_banner"
+        android:icon="@mipmap/rh_launcher"
+        android:label="@string/rh_app_name"
+        android:roundIcon="@mipmap/rh_launcher"
+        tools:replace="android:icon,android:banner">
+
+        <activity
+            android:name="de.retrohub.tv.LauncherActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:theme="@style/RhTheme"
+            android:windowSoftInputMode="adjustNothing|stateHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="de.retrohub.tv.SetupActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/RhTheme"
+            android:windowSoftInputMode="adjustPan|stateHidden" />
+
+        <activity
+            android:name="com.limelight.PcView"
+            tools:node="merge">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+    </application>
+</manifest>

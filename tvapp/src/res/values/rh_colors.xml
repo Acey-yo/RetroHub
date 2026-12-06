@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rh_text">#FFFFFFFF</color>
+    <color name="rh_text_2">#C2FFFFFF</color>
+    <color name="rh_text_3">#85FFFFFF</color>
+    <color name="rh_ink">#FF15171D</color>
+    <color name="rh_glass_fill">#1CFFFFFF</color>
+    <color name="rh_glass_fill_strong">#2EFFFFFF</color>
+    <color name="rh_glass_stroke">#3DFFFFFF</color>
+    <color name="rh_glass_sheen">#1FFFFFFF</color>
+    <color name="rh_focus">#F5FFFFFF</color>
+    <color name="rh_base">#FF06070B</color>
+</resources>

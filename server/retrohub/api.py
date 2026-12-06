@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import os
 import shutil
@@ -133,6 +134,11 @@ class RumbleBody(BaseModel):
     pad: int
 
 
+class TvPairBody(BaseModel):
+    pin: str
+    name: str = "Fire TV"
+
+
 # ---------------------------------------------------------------- Öffentlich (Couch / TV-App)
 @app.get("/api/info")
 async def info():
@@ -141,6 +147,7 @@ async def info():
         "name": g["server_name"], "version": __version__,
         "moonlight": {"pc_name": g["moonlight_pc_name"], "app_name": g["moonlight_app_name"]},
         "admin_protected": bool(ADMIN_TOKEN), "hostname": socket.gethostname(),
+        "sunshine_port": 47989, "auto_pair": bool(settings.get("stream", "auto_pair")),
         "session": session.snapshot(),
     }
 
@@ -178,20 +185,105 @@ async def game(gid: str):
     return out
 
 
-def _image_response(p: Path | None) -> FileResponse:
+async def _image_response(p: Path | None, w: int | None = None, versioned: bool = False) -> FileResponse:
     if not p:
         raise HTTPException(404, "Kein Bild")
-    return FileResponse(p, headers={"Cache-Control": "public, max-age=86400"})
+    media = None
+    if w:
+        try:
+            p, media = await asyncio.to_thread(covers.thumbnail, p, w)
+        except (OSError, ValueError) as exc:  # kaputtes Bild -> Original ausliefern
+            log.warning("Vorschaubild für %s nicht möglich: %s", p, exc)
+    # Mit ?v=<Version> ändert sich die Adresse, sobald sich das Bild ändert -> lange cachebar
+    cache = "public, max-age=31536000, immutable" if versioned else "public, max-age=86400"
+    return FileResponse(p, media_type=media or None, headers={"Cache-Control": cache})
 
 
 @app.get("/api/games/{gid}/cover")
-async def game_cover(gid: str):
-    return _image_response(covers.cover_path(_game_or_404(gid)))
+async def game_cover(gid: str, w: int | None = Query(default=None, ge=32, le=1024), v: str | None = None):
+    return await _image_response(covers.cover_path(_game_or_404(gid)), w, bool(v))
 
 
 @app.get("/api/games/{gid}/snap")
-async def game_snap(gid: str):
-    return _image_response(covers.snap_path(_game_or_404(gid)))
+async def game_snap(gid: str, w: int | None = Query(default=None, ge=32, le=1024), v: str | None = None):
+    return await _image_response(covers.snap_path(_game_or_404(gid)), w, bool(v))
+
+
+@app.get("/api/games/{gid}/backdrop")
+async def game_backdrop(gid: str, v: str | None = None):
+    """Weichgezeichneter Hintergrund: Screenshot, sonst Cover."""
+    g = _game_or_404(gid)
+    src = covers.snap_path(g) or covers.cover_path(g)
+    if not src:
+        raise HTTPException(404, "Kein Bild")
+    try:
+        p = await asyncio.to_thread(covers.backdrop, src)
+    except (OSError, ValueError, ImportError) as exc:
+        log.warning("Hintergrund für %s nicht möglich: %s", gid, exc)
+        raise HTTPException(404, "Kein Bild")
+    cache = "public, max-age=31536000, immutable" if v else "public, max-age=86400"
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": cache})
+
+
+# ---------------------------------------------------------------- TV-App (native Oberfläche)
+def _tv_library() -> dict:
+    rows = library.all_rows()
+    versions = covers.versions(rows)
+    systems_out = [{k: s[k] for k in ("id", "name", "short", "maker", "year", "colors", "games")}
+                   for s in library.systems_summary() if s["enabled"] and s["games"] > 0]
+    enabled = {s["id"] for s in systems_out}
+    games_out = []
+    for r in rows:
+        if r["system"] not in enabled:
+            continue
+        games_out.append({
+            "id": r["id"], "s": r["system"], "t": r["title"], "k": r["sort"],
+            "f": 1 if r["favorite"] else 0, "lp": int(r["last_played"] or 0), "n": r["play_count"] or 0,
+            "y": (r["year"] or "")[:4], "g": r["genre"] or "", "p": r["players"] or "",
+            "d": r["developer"] or "", "c": versions.get(r["id"], 0),
+        })
+    return {"version": __version__, "systems": systems_out, "games": games_out}
+
+
+@app.get("/api/tv/library")
+async def tv_library():
+    """Ganze Bibliothek in einem Rutsch, kompakt – die App sortiert, sucht und filtert selbst."""
+    data = await asyncio.to_thread(_tv_library)
+    data["session"] = session.snapshot()
+    return data
+
+
+def _is_home_network(request: Request) -> bool:
+    try:
+        ip = ipaddress.ip_address(request.client.host if request.client else "")
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_private or ip.is_loopback or ip.is_link_local
+
+
+@app.post("/api/tv/pair")
+async def tv_pair(body: TvPairBody, request: Request):
+    """Automatisches Koppeln der RetroHub-App mit Sunshine: Die App startet das Koppeln mit einer
+    selbst erzeugten PIN und schickt dieselbe PIN hierher – RetroHub trägt sie in Sunshine ein.
+    Nur aus dem Heimnetz und nur, solange es in den Einstellungen erlaubt ist."""
+    if not settings.get("stream", "auto_pair"):
+        raise HTTPException(403, "Automatisches Koppeln ist in den Einstellungen ausgeschaltet.")
+    if not _is_home_network(request):
+        raise HTTPException(403, "Koppeln nur aus dem Heimnetz möglich.")
+    name = (body.name or "Fire TV").strip()[:40] or "Fire TV"
+    last = "Sunshine hat keine Kopplungsanfrage erhalten."
+    # Die Anfrage der App erreicht Sunshine erst kurz nach diesem Aufruf -> ein paar Sekunden wiederholen
+    for _ in range(24):
+        try:
+            if await sunshine.pair(body.pin, name):
+                log.info("TV-App %s automatisch gekoppelt (%s)", name, request.client.host if request.client else "?")
+                return {"ok": True}
+        except SunshineError as exc:
+            last = str(exc)
+        await asyncio.sleep(0.5)
+    raise HTTPException(504, last)
 
 
 @app.post("/api/games/{gid}/favorite")
@@ -288,6 +380,7 @@ async def put_settings(patch: dict):
 @app.post("/api/library/scan", dependencies=admin)
 async def scan():
     stats = await asyncio.to_thread(library.scan)
+    covers.invalidate()
     await _apply_sunshine()
     events.publish({"type": "library", "stats": stats})
     return stats
@@ -329,6 +422,8 @@ async def upload_rom(system: str, file: UploadFile = File(...)):
         while chunk := await file.read(1 << 20):
             fh.write(chunk)
     stats = await asyncio.to_thread(library.scan)
+    covers.invalidate()
+    events.publish({"type": "library", "stats": stats})
     return {"saved": str(dest), "scan": stats}
 
 
@@ -339,6 +434,7 @@ async def upload_cover(gid: str, file: UploadFile = File(...)):
     if len(data) > 15 * 1024 * 1024:
         raise HTTPException(413, "Bild zu groß")
     p = await covers.save_upload(gid, data, Path(file.filename or "x.png").suffix)
+    events.publish({"type": "covers", "game": gid})
     return {"saved": str(p)}
 
 

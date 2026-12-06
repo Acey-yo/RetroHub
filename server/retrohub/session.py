@@ -166,6 +166,10 @@ class SessionManager:
             raise KeyError(game_id)
         general = self.settings.section("general")
         moonlight = {"pc_name": general["moonlight_pc_name"], "app_name": general["moonlight_app_name"]}
+        if mode == "app" and self.stream_active and self.state == "playing" and self.game \
+                and self.game.get("id") == game_id:
+            # Dasselbe Spiel läuft noch (Stream nur getrennt): nicht neu starten, nur wieder verbinden
+            return {"action": "resume_stream", "moonlight": moonlight}
         if mode == "app" and not self.stream_active:
             # Moonlight wird gleich gestartet und holt das Spiel ab
             self.pending = {"game_id": game_id, "ts": time.time()}

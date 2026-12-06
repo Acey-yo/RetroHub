@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rh_tile"
+    android:layout_width="125dp"
+    android:layout_height="167dp"
+    android:background="@drawable/rh_tile_bg"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="@drawable/rh_tile_ring">
+
+    <ImageView
+        android:id="@+id/rh_tile_glow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <TextView
+        android:id="@+id/rh_tile_label"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:lineSpacingMultiplier="1.05"
+        android:maxLines="5"
+        android:padding="12dp"
+        android:textColor="@color/rh_text"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/rh_tile_sys"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="12dp"
+        android:textColor="@color/rh_text_2"
+        android:textSize="12sp" />
+
+    <ImageView
+        android:id="@+id/rh_tile_cover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter" />
+
+    <ImageView
+        android:id="@+id/rh_tile_fav"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="7dp"
+        android:background="@drawable/rh_badge"
+        android:importantForAccessibility="no"
+        android:padding="5dp"
+        android:src="@drawable/rh_ic_star"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/rh_tile_running"
+        android:layout_width="wrap_content"
+        android:layout_height="22dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="9dp"
+        android:background="@drawable/rh_running"
+        android:gravity="center"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:text="@string/rh_running_badge"
+        android:textColor="@color/rh_ink"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</FrameLayout>

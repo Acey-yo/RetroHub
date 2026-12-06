@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="RetroHub" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
-        <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:colorAccent">#FF5A36</item>
-        <item name="android:colorPrimary">#2A1D63</item>
-    </style>
-</resources>

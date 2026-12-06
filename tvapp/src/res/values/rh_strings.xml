@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rh_app_name" translatable="false">RetroHub</string>
+    <string name="rh_search_hint">Spiel suchen</string>
+    <string name="rh_menu">Menü</string>
+    <string name="rh_running_badge">Läuft</string>
+
+    <string name="rh_tab_all">Alle</string>
+    <string name="rh_tab_favorites">Favoriten</string>
+    <string name="rh_tab_recent">Zuletzt gespielt</string>
+
+    <string name="rh_hint_play">Spielen</string>
+    <string name="rh_hint_resume">Fortsetzen</string>
+    <string name="rh_hint_menu">Menü</string>
+    <string name="rh_hint_letters">A–Z</string>
+    <string name="rh_key_ok" translatable="false">OK</string>
+    <string name="rh_key_menu" translatable="false">☰</string>
+    <string name="rh_key_letters" translatable="false">◀◀ ▶▶</string>
+
+    <string name="rh_players">%1$s Spieler</string>
+    <string name="rh_games_count">%1$d Spiele</string>
+    <string name="rh_session_running">Läuft gerade</string>
+
+    <string name="rh_empty_library">Noch keine Spiele da. Kopiere ROMs in den Netzwerkordner \\\\%1$s\\retrohub\\roms und lies die Bibliothek in der Weboberfläche neu ein.</string>
+    <string name="rh_empty_search">Keine Treffer für „%1$s“.</string>
+    <string name="rh_empty_favorites">Noch keine Favoriten. Drück auf einem Spiel die Menü-Taste, um es hier abzulegen.</string>
+    <string name="rh_empty_loading">Spiele werden geladen …</string>
+
+    <string name="rh_launch_preparing">Spiel wird vorbereitet …</string>
+    <string name="rh_launch_connecting">Stream startet …</string>
+    <string name="rh_launch_waiting_server">Warte auf Sunshine …</string>
+
+    <string name="rh_err_server">RetroHub nicht erreichbar</string>
+    <string name="rh_err_server_text">Unter %1$s antwortet kein RetroHub-Server. Läuft der Container, und ist der Fernseher im selben Netz?</string>
+    <string name="rh_err_sunshine">Sunshine antwortet nicht</string>
+    <string name="rh_err_sunshine_text">Der Streaming-Dienst auf %1$s ist nicht erreichbar. In der RetroHub-Weboberfläche unter „System“ siehst du, ob Sunshine läuft.</string>
+    <string name="rh_err_app_missing">In Sunshine fehlt die App „%1$s“. Öffne die RetroHub-Weboberfläche, Bereich „Stream &amp; Moonlight“, und speichere dort einmal.</string>
+    <string name="rh_err_launch">Start fehlgeschlagen</string>
+    <string name="rh_retry">Erneut versuchen</string>
+    <string name="rh_change_server">Server ändern</string>
+    <string name="rh_close">Schließen</string>
+
+    <string name="rh_pair_title">Fire TV wird gekoppelt</string>
+    <string name="rh_pair_auto">RetroHub verbindet dieses Gerät mit dem Streaming-Dienst. Das passiert nur einmal.</string>
+    <string name="rh_pair_manual">Automatisches Koppeln ist ausgeschaltet. Gib diese PIN in der RetroHub-Weboberfläche unter „Stream &amp; Moonlight“ ein:</string>
+    <string name="rh_pair_failed">Koppeln fehlgeschlagen</string>
+    <string name="rh_pair_done">Gekoppelt</string>
+
+    <string name="rh_menu_fav_add">Zu Favoriten hinzufügen</string>
+    <string name="rh_menu_fav_remove">Aus Favoriten entfernen</string>
+    <string name="rh_menu_stop">Laufendes Spiel beenden</string>
+    <string name="rh_menu_stream_settings">Stream-Einstellungen</string>
+    <string name="rh_menu_server">Server wechseln</string>
+    <string name="rh_menu_repair">Neu koppeln</string>
+    <string name="rh_menu_moonlight">Moonlight-Ansicht</string>
+    <string name="rh_menu_reload">Bibliothek neu laden</string>
+    <string name="rh_menu_general">Einstellungen</string>
+    <string name="rh_menu_about">RetroHub %1$s\nServer %2$s\nStreaming mit Moonlight %3$s (GPLv3)</string>
+
+    <string name="rh_fav_added">„%1$s“ ist jetzt ein Favorit.</string>
+    <string name="rh_fav_removed">„%1$s“ ist kein Favorit mehr.</string>
+    <string name="rh_game_stopped">Spiel beendet.</string>
+    <string name="rh_paired_again">Kopplung wird erneuert …</string>
+
+    <string name="rh_setup_searching">Ich suche deinen RetroHub-Server im Heimnetz …</string>
+    <string name="rh_setup_found">Gefunden. Wähle deinen Server:</string>
+    <string name="rh_setup_none">Kein Server gefunden. Gib die Adresse des RetroHub-Containers ein – sie steht in der Proxmox-Übersicht.</string>
+    <string name="rh_setup_manual">Oder Adresse eingeben</string>
+    <string name="rh_setup_address_hint">z. B. 192.168.40.83</string>
+    <string name="rh_setup_connect">Verbinden</string>
+    <string name="rh_setup_rescan">Erneut suchen</string>
+    <string name="rh_setup_checking">Prüfe %1$s …</string>
+    <string name="rh_setup_failed">Unter %1$s antwortet kein RetroHub.</string>
+</resources>

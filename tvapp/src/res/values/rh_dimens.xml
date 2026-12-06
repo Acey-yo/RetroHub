@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="rh_safe_x">44dp</dimen>
+    <dimen name="rh_tile_radius">14dp</dimen>
+    <dimen name="rh_tile_gap">18dp</dimen>
+    <dimen name="rh_rail_width">40dp</dimen>
+</resources>

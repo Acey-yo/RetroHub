@@ -44,6 +44,8 @@ DEFAULTS: dict[str, Any] = {
         "max_bitrate_mbps": 0,       # 0 = Client entscheidet
         "hevc": True,
         "render_device": "/dev/dri/renderD128",
+        # RetroHub-App im Heimnetz ohne PIN-Eingabe mit Sunshine koppeln
+        "auto_pair": True,
     },
     "retroarch": {
         "video_driver": "vulkan",    # vulkan | glcore

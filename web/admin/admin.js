@@ -362,7 +362,7 @@
   // ------------------------------------------------------------ Stream & Moonlight
   async function viewStream() {
     main.innerHTML = `<section class="section"><h2>Fernseher koppeln</h2>
-        <p class="lead">In Moonlight auf dem Fire TV den Server „${esc(S.settings.general.moonlight_pc_name)}“ auswählen. Moonlight zeigt eine vierstellige PIN – die hier eingeben. Die RetroHub-App bekommst du über die Downloader-App mit der Adresse <code>${esc(location.hostname)}:${esc(location.port || "80")}/download/retrohub-tv.apk</code>.</p>
+        <p class="lead">Die RetroHub-App für Fire TV (Moonlight ist eingebaut) koppelt sich im Heimnetz von selbst – du bekommst sie über die Downloader-App mit der Adresse <code>${esc(location.hostname)}:${esc(location.port || "80")}/download/retrohub-tv.apk</code>. Für andere Geräte mit Moonlight: dort den Server „${esc(S.settings.general.moonlight_pc_name)}“ wählen und die angezeigte PIN hier eingeben.</p>
         <form class="panel form" id="pairForm">
           <div class="grid2">
             <label class="field"><span>PIN</span><input class="pin" id="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required></label>
@@ -376,7 +376,8 @@
          ${F.select("stream.fps", "Bilder pro Sekunde", [[30, "30"], [50, "50 (PAL-Spiele)"], [60, "60"]])}</div>
          <div class="grid2">${F.select("stream.encoder", "Video-Encoder", [["vaapi", "Grafikkarte (VA-API)"], ["software", "Prozessor (Software)"]])}
          ${F.number("stream.max_bitrate_mbps", "Maximale Bitrate (Mbit/s)", "0 = Moonlight entscheidet. Im WLAN sind 15–25 Mbit/s ein guter Wert.", 'min="0" max="150"')}</div>
-         ${F.check("stream.hevc", "HEVC (H.265) anbieten", "Bessere Bildqualität bei gleicher Bitrate – Fire TV 4K kann das.")}`,
+         ${F.check("stream.hevc", "HEVC (H.265) anbieten", "Bessere Bildqualität bei gleicher Bitrate – Fire TV 4K kann das.")}
+         ${F.check("stream.auto_pair", "RetroHub-App automatisch koppeln", "Die Fire-TV-App koppelt sich im Heimnetz ohne PIN. Aus: Die App zeigt eine PIN, die du oben einträgst.")}`,
         (patch, btn) => {
           const h = { 1280: 720, 1920: 1080, 2560: 1440, 3840: 2160 }[patch.stream.width];
           patch.stream.height = h;

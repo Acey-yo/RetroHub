@@ -315,6 +315,10 @@ class Library:
         args.append(limit)
         return [self.public(r) for r in self._rows(sql, tuple(args))]
 
+    def all_rows(self) -> list[dict]:
+        """Alle Spiele mit internen Feldern (Pfade) – für den Cover-Index der TV-App."""
+        return self._rows("SELECT * FROM games ORDER BY sort")
+
     def recent(self, limit: int = 12) -> list[dict]:
         return [self.public(r) for r in self._rows(
             "SELECT * FROM games WHERE last_played IS NOT NULL ORDER BY last_played DESC LIMIT ?", (limit,))]
