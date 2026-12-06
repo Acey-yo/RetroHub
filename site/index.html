@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RetroHub – ESP32-Empfänger flashen</title>
+  <link rel="stylesheet" href="shared/fonts.css">
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    :root { --brand: #2a1d63; --accent: #5636d6; --ink: #1c1e24; --ink-2: #5b5f6b; --line: #d9dce2; --page: #eceef1; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font-family: "Archivo", system-ui, sans-serif; line-height: 1.5; }
+    header { background: var(--brand); color: #fff; padding: 2.4rem 1.2rem 2rem; }
+    header .inner, main { max-width: 52rem; margin: 0 auto; }
+    .brand { font-size: 1.2rem; font-weight: 820; font-stretch: 125%; letter-spacing: -.02em; color: #d9d3ff; }
+    h1 { margin: .6rem 0 .4rem; font-size: clamp(2rem, 6vw, 3.2rem); font-weight: 800; font-stretch: 118%; line-height: 1; letter-spacing: -.02em; }
+    header p { margin: 0; max-width: 48ch; color: #e4e0ff; }
+    main { padding: 1.6rem 1.2rem 4rem; }
+    h2 { font-size: 1.2rem; font-stretch: 110%; margin: 2rem 0 .6rem; }
+    .boards { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    @media (max-width: 640px) { .boards { grid-template-columns: 1fr; } }
+    .board { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 1.2rem; display: flex; flex-direction: column; gap: .6rem; }
+    .board h3 { margin: 0; font-size: 1.15rem; }
+    .board p { margin: 0; color: var(--ink-2); flex: 1; }
+    .board.recommended { border: 2px solid var(--accent); }
+    .tag { align-self: flex-start; font-size: .8rem; font-weight: 650; color: var(--accent); }
+    button.install { appearance: none; border: 0; border-radius: 7px; background: var(--accent); color: #fff; font: inherit; font-weight: 650; padding: .7rem 1.2rem; cursor: pointer; }
+    button.install:hover { background: #4527c0; }
+    ol { padding-left: 1.3rem; }
+    li { margin: .35rem 0; }
+    .note { background: #fff; border-left: 4px solid #b7791f; padding: .8rem 1rem; border-radius: 6px; color: var(--ink); }
+    a { color: var(--accent); }
+    code { background: #fff; padding: .05em .35em; border-radius: 4px; border: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="inner">
+      <div class="brand">RetroHub</div>
+      <h1>ESP32-Empfänger flashen</h1>
+      <p>Der ESP32 nimmt deine Controller per Bluetooth an und schickt die Eingaben über das Netzwerk an RetroHub. Die Firmware kommt direkt aus dem Browser auf das Board.</p>
+    </div>
+  </header>
+  <main>
+    <h2>Board wählen</h2>
+    <div class="boards">
+      <section class="board recommended">
+        <span class="tag">Empfohlen</span>
+        <h3>Olimex ESP32-POE</h3>
+        <p>Auch ESP32-POE-ISO und die Varianten mit externer Antenne (-EA). Ethernet, Strom per PoE oder USB.</p>
+        <esp-web-install-button manifest="manifest-olimex-poe.json">
+          <button class="install" slot="activate">Firmware installieren</button>
+          <span slot="unsupported">Dein Browser kann nicht flashen – bitte Chrome oder Edge am Computer verwenden.</span>
+          <span slot="not-allowed">Flashen geht nur über HTTPS.</span>
+        </esp-web-install-button>
+      </section>
+      <section class="board">
+        <span class="tag">Günstig</span>
+        <h3>WT32-ETH01</h3>
+        <p>ESP32 mit Ethernet. Braucht einen USB-Seriell-Adapter (3,3 V), zum Flashen IO0 auf GND legen.</p>
+        <esp-web-install-button manifest="manifest-wt32-eth01.json">
+          <button class="install" slot="activate">Firmware installieren</button>
+          <span slot="unsupported">Dein Browser kann nicht flashen – bitte Chrome oder Edge am Computer verwenden.</span>
+          <span slot="not-allowed">Flashen geht nur über HTTPS.</span>
+        </esp-web-install-button>
+      </section>
+    </div>
+
+    <h2>So geht's</h2>
+    <ol>
+      <li>Board per USB-Datenkabel an den Computer anschließen.</li>
+      <li>Oben das passende Board wählen, <b>Firmware installieren</b> klicken und den seriellen Anschluss auswählen.</li>
+      <li>Nach dem Flashen das Netzwerkkabel einstecken. Der Empfänger sucht RetroHub selbst und erscheint in den RetroHub-Einstellungen unter <b>Controller</b>.</li>
+      <li>Controller in den Kopplungsmodus bringen: DualSense/DS4 mit Create bzw. Share + PS, Xbox mit der Pair-Taste oben, Switch Pro mit der Sync-Taste neben USB-C.</li>
+    </ol>
+    <p class="note">Olimex ESP32-POE ohne „ISO“: während des Flashens kein PoE-Kabel einstecken – die Platine ist nicht galvanisch getrennt.</p>
+
+    <h2>Weitere Downloads</h2>
+    <p>Fire-TV-App und Firmware-Dateien liegen im <a href="https://github.com/Acey-yo/retrohub/releases/latest">neuesten Release</a>. Anleitung zur Installation: <a href="https://github.com/Acey-yo/retrohub#readme">README</a>.</p>
+  </main>
+</body>
+</html>

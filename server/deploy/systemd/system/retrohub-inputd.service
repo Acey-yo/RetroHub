@@ -1,0 +1,17 @@
+[Unit]
+Description=RetroHub Input-Daemon (ESP32-Controller -> virtuelle Gamepads)
+After=network-online.target retrohub-udev-bridge.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=-/etc/retrohub/retrohub.env
+RuntimeDirectory=retrohub
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /opt/retrohub/server/inputd/retrohub_inputd.py
+Restart=always
+RestartSec=2
+Nice=-10
+
+[Install]
+WantedBy=multi-user.target

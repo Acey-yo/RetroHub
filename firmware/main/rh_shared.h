@@ -1,0 +1,173 @@
+// RetroHub ESP32-Empfänger – gemeinsamer Zustand zwischen Bluetooth- und Netzwerk-Task
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#define RH_FW_MAJOR 1
+#define RH_FW_MINOR 0
+#define RH_FW_PATCH 0
+
+#define RH_MAX_CTRL CONFIG_BLUEPAD32_MAX_DEVICES
+
+// ------------------------------------------------------------------ UDP-Protokoll (siehe docs/PROTOKOLL.md)
+#define RH_MAGIC0 'R'
+#define RH_MAGIC1 'H'
+#define RH_PROTO_VERSION 1
+
+enum {
+    RH_T_HELLO = 0x01,
+    RH_T_STATE = 0x02,
+    RH_T_INFO = 0x03,
+    RH_T_HEARTBEAT = 0x04,
+    RH_T_ACK = 0x81,
+    RH_T_RUMBLE = 0x82,
+    RH_T_PLAYER = 0x83,
+    RH_T_CMD = 0x84,
+};
+
+enum {
+    RH_CMD_ALLOW_NEW = 1,
+    RH_CMD_FORGET = 3,
+    RH_CMD_DISCONNECT = 4,
+    RH_CMD_REBOOT = 5,
+};
+
+#define RH_FLAG_PAIRING 0x01
+#define RH_FLAG_LOCKED 0x02
+
+typedef struct __attribute__((packed)) {
+    uint8_t magic[2];
+    uint8_t version;
+    uint8_t type;
+} rh_hdr_t;
+
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint8_t mac[6];
+    uint8_t fw[3];
+    uint8_t link;  // 0 = Ethernet, 1 = WLAN
+    uint8_t max_ctrl;
+    uint8_t flags;
+    char name[24];
+} rh_hello_t;  // 40 Bytes
+
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint16_t seq;
+    uint8_t idx;
+    uint8_t flags;  // bit0 = verbunden
+    uint8_t dpad;
+    uint8_t misc;
+    uint16_t buttons;
+    int16_t lx, ly, rx, ry;  // Bluepad32-Rohwerte -512..511
+    uint16_t brake, throttle;  // 0..1023
+} rh_state_t;  // 24 Bytes
+
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint8_t idx;
+    uint8_t connected;
+    uint8_t battery;
+    uint8_t reserved;
+    uint16_t ctype;
+    uint8_t bt_addr[6];
+    char model[32];
+} rh_info_t;  // 48 Bytes
+
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint8_t mac[6];
+    uint32_t uptime_s;
+    int8_t rssi;
+    uint8_t link;
+    uint8_t flags;
+    uint8_t n_connected;
+    uint32_t free_heap;
+} rh_heartbeat_t;  // 22 Bytes
+
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint16_t port;
+    uint8_t flags;
+    uint8_t reserved;
+} rh_ack_t;
+
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint8_t idx;
+    uint8_t weak;
+    uint8_t strong;
+    uint8_t reserved;
+    uint16_t duration_ms;
+} rh_rumble_t;
+
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint8_t idx;
+    uint8_t player;
+    uint8_t r, g, b;
+} rh_player_t;
+
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint8_t cmd;
+    uint8_t arg;
+} rh_cmd_t;
+
+_Static_assert(sizeof(rh_hello_t) == 40, "HELLO-Größe");
+_Static_assert(sizeof(rh_state_t) == 24, "STATE-Größe");
+_Static_assert(sizeof(rh_info_t) == 48, "INFO-Größe");
+_Static_assert(sizeof(rh_heartbeat_t) == 22, "HEARTBEAT-Größe");
+
+// ------------------------------------------------------------------ Controller-Zustand
+typedef struct {
+    bool connected;
+    bool info_dirty;
+    bool state_dirty;
+    uint8_t dpad;
+    uint8_t misc;
+    uint16_t buttons;
+    int16_t lx, ly, rx, ry;
+    uint16_t brake, throttle;
+    uint8_t battery;
+    uint16_t ctype;
+    uint8_t bt_addr[6];
+    char model[32];
+} rh_ctrl_t;
+
+extern rh_ctrl_t g_ctrl[RH_MAX_CTRL];
+extern portMUX_TYPE g_ctrl_mux;
+extern TaskHandle_t g_net_task;
+extern volatile bool g_allow_new;
+
+// Aufträge vom Netzwerk an den Bluetooth-Thread
+typedef enum {
+    RH_BT_RUMBLE,
+    RH_BT_PLAYER,
+    RH_BT_DISCONNECT,
+    RH_BT_FORGET,
+    RH_BT_ALLOW_NEW,
+} rh_bt_op_t;
+
+typedef struct {
+    rh_bt_op_t op;
+    uint8_t idx;
+    uint8_t a, b, c, d;
+    uint16_t ms;
+} rh_bt_cmd_t;
+
+// Thread-sicher: aus dem Netzwerk-Task aufrufen
+void rh_bt_post(const rh_bt_cmd_t* cmd);
+// Bluepad32-Plattform
+struct uni_platform* rh_get_platform(void);
+// Netzwerk starten (eigener Task auf CPU1)
+void rh_net_start(void);
+// Weckt den Netzwerk-Task (aus dem BT-Thread)
+static inline void rh_net_kick(void) {
+    if (g_net_task)
+        xTaskNotifyGive(g_net_task);
+}

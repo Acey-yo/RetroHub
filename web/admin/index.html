@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2a1d63">
+  <title>RetroHub – Einstellungen</title>
+  <link rel="stylesheet" href="/shared/fonts.css">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#overview">RetroHub</a>
+    <div class="live" id="live" aria-live="polite"></div>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="Bereiche">
+    <a href="#overview">Übersicht</a>
+    <a href="#library">Bibliothek</a>
+    <a href="#controllers">Controller</a>
+    <a href="#stream">Stream &amp; Moonlight</a>
+    <a href="#emulation">Emulation</a>
+    <a href="#system">System</a>
+  </nav>
+
+  <main id="main" class="main"></main>
+
+  <dialog id="tokenDialog" class="dialog">
+    <form method="dialog" id="tokenForm">
+      <h2>Admin-Token</h2>
+      <p>Diese Einstellungen sind geschützt. Das Token steht in der Ausgabe des Installers und in <code>/etc/retrohub/retrohub.env</code>.</p>
+      <label class="field"><span>Token</span><input id="tokenInput" autocomplete="off" required></label>
+      <div class="actions"><button class="btn primary" value="ok">Anmelden</button></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="admin.js"></script>
+</body>
+</html>

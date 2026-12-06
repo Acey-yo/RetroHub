@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/bluepad32/
+firmware/board.defaults
+tvapp/.gradle/
+tvapp/build/
+tvapp/app/build/
+tvapp/local.properties
+tvapp/.idea/

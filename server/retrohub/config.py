@@ -1,0 +1,155 @@
+"""Einstellungen: JSON-Datei mit Defaults, tief gemergt."""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import threading
+from pathlib import Path
+from typing import Any
+
+from .systems import SYSTEMS
+
+DATA_DIR = Path(os.environ.get("RETROHUB_DATA", "/var/lib/retrohub"))
+SETTINGS_FILE = Path(os.environ.get("RETROHUB_SETTINGS", DATA_DIR / "settings.json"))
+RUN_DIR = Path(os.environ.get("RETROHUB_RUN", "/run/retrohub"))
+APP_DIR = Path(os.environ.get("RETROHUB_APP", Path(__file__).resolve().parent.parent))
+WEB_DIR = Path(os.environ.get("RETROHUB_WEB", APP_DIR.parent / "web"))
+
+DEFAULTS: dict[str, Any] = {
+    "general": {
+        "server_name": "RetroHub",
+        # Nach Spielende zurück in den Launcher (im Stream) statt Stream beenden
+        "return_to_launcher": False,
+        "moonlight_pc_name": "RetroHub",
+        "moonlight_app_name": "RetroHub",
+        # Pro Konsole eine eigene App in Moonlight (praktisch für Clients ohne RetroHub-App)
+        "per_system_apps": True,
+        "launcher_url": "http://127.0.0.1:8787/couch/?mode=stream",
+    },
+    "paths": {
+        "roms": "/srv/retrohub/roms",
+        "bios": "/srv/retrohub/bios",
+        "saves": "/srv/retrohub/saves",
+        "cores": str(DATA_DIR / "cores"),
+        # Optional: vorhandene ES-DE/EmuDeck-Medien und Gamelists weiterverwenden
+        "esde_media": "",
+        "esde_gamelists": "",
+    },
+    "stream": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60,
+        "encoder": "vaapi",          # vaapi | software
+        "max_bitrate_mbps": 0,       # 0 = Client entscheidet
+        "hevc": True,
+        "render_device": "/dev/dri/renderD128",
+    },
+    "retroarch": {
+        "video_driver": "vulkan",    # vulkan | glcore
+        "runahead": True,
+        "runahead_frames": 1,
+        "shader": "none",            # none | crt | lcd | sharp
+        "integer_scale": False,
+        "aspect": "core",            # core | 4:3 | 16:9 | full
+        "smooth": False,
+        "show_fps": False,
+        "rewind": False,
+        "audio_latency": 64,
+        "hotkey_enable": "select",   # select | guide
+        "autosave_state": True,
+    },
+    "systems": {s.id: {"enabled": True, "core": s.default_core} for s in SYSTEMS},
+    "input": {
+        "deadzone": 0.12,
+        "allow_new_controllers": True,
+        "nav_from_controllers": True,
+        # Bluetooth-Adresse -> fester Spieler-Slot (1..4)
+        "fixed_slots": {},
+    },
+    "sunshine": {
+        "url": "https://127.0.0.1:47990",
+        "user": "admin",
+        "password": "",
+    },
+}
+
+
+REPLACE_KEYS = (("input", "fixed_slots"),)
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+class Settings:
+    """Thread-sichere Einstellungen mit Persistenz."""
+
+    def __init__(self, path: Path = SETTINGS_FILE):
+        self.path = path
+        self._lock = threading.RLock()
+        self._data = copy.deepcopy(DEFAULTS)
+        self.load()
+
+    def load(self) -> None:
+        with self._lock:
+            if self.path.exists():
+                try:
+                    stored = json.loads(self.path.read_text("utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    stored = {}
+                self._data = _deep_merge(DEFAULTS, stored)
+            # Sunshine-Zugang kann auch aus der Umgebung kommen (vom Installer gesetzt)
+            if os.environ.get("SUNSHINE_PASSWORD"):
+                self._data["sunshine"]["password"] = os.environ["SUNSHINE_PASSWORD"]
+            if os.environ.get("SUNSHINE_USER"):
+                self._data["sunshine"]["user"] = os.environ["SUNSHINE_USER"]
+
+    def save(self) -> None:
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._data, indent=2, ensure_ascii=False), "utf-8")
+            os.chmod(tmp, 0o600)  # enthält das Sunshine-Passwort
+            tmp.replace(self.path)
+
+    @property
+    def data(self) -> dict:
+        with self._lock:
+            return copy.deepcopy(self._data)
+
+    def section(self, name: str) -> dict:
+        with self._lock:
+            return copy.deepcopy(self._data.get(name, {}))
+
+    def get(self, section: str, key: str, default: Any = None) -> Any:
+        with self._lock:
+            return copy.deepcopy(self._data.get(section, {}).get(key, default))
+
+    def update(self, patch: dict) -> dict:
+        """Teil-Update (tief gemergt). Unbekannte Top-Level-Abschnitte werden ignoriert."""
+        with self._lock:
+            clean = {k: v for k, v in patch.items() if k in DEFAULTS}
+            # Platzhalter aus dem Frontend nie als Passwort speichern
+            if clean.get("sunshine", {}).get("password") == "********":
+                clean["sunshine"] = {k: v for k, v in clean["sunshine"].items() if k != "password"}
+            self._data = _deep_merge(self._data, clean)
+            # Diese Werte werden komplett ersetzt statt gemergt (damit Einträge löschbar sind)
+            for section, key in REPLACE_KEYS:
+                if key in clean.get(section, {}):
+                    self._data[section][key] = copy.deepcopy(clean[section][key])
+            self.save()
+            return copy.deepcopy(self._data)
+
+    def public(self) -> dict:
+        """Für das Web-Frontend: ohne Passwort."""
+        d = self.data
+        if d["sunshine"].get("password"):
+            d["sunshine"]["password"] = "********"
+        return d

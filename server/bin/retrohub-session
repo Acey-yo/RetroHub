@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Wird von Sunshine als App gestartet und lebt so lange wie der Stream.
+
+  retrohub-session                 Stream starten (vorgemerktes Spiel oder Launcher)
+  retrohub-session --system n64    Launcher direkt bei einer Konsole öffnen
+  retrohub-session --stop          Stream beenden (Sunshine "undo"-Befehl)
+
+Nur Standardbibliothek, damit es ohne virtuelle Umgebung läuft.
+"""
+import json
+import os
+import signal
+import sys
+import time
+import urllib.error
+import urllib.request
+
+API = os.environ.get("RETROHUB_API", "http://127.0.0.1:8787")
+
+
+def call(method, path, body=None, timeout=10):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(API + path, data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def stop(*_):
+    try:
+        call("POST", "/api/stream/stop", {}, timeout=8)
+    except (urllib.error.URLError, OSError):
+        pass
+    sys.exit(0)
+
+
+def main():
+    args = sys.argv[1:]
+    if "--stop" in args:
+        stop()
+    system = None
+    if "--system" in args:
+        i = args.index("--system")
+        system = args[i + 1] if i + 1 < len(args) else None
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, stop)
+
+    # Backend kann direkt nach dem Booten noch starten
+    for attempt in range(20):
+        try:
+            call("POST", "/api/stream/start", {"system": system})
+            break
+        except (urllib.error.URLError, OSError) as exc:
+            print(f"RetroHub nicht erreichbar ({exc}), neuer Versuch …", file=sys.stderr)
+            time.sleep(1.5)
+    else:
+        sys.exit(1)
+
+    failures = 0
+    while True:
+        try:
+            snap = call("GET", "/api/stream/wait?timeout=25", timeout=40)
+            failures = 0
+            if not snap.get("stream_active"):
+                return 0
+        except (urllib.error.URLError, OSError, ValueError):
+            failures += 1
+            if failures > 20:  # ~30 s ohne Backend -> Stream beenden
+                return 1
+            time.sleep(1.5)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

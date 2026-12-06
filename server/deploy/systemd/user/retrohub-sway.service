@@ -1,0 +1,17 @@
+[Unit]
+Description=RetroHub Sway (virtuelle Anzeige ohne Monitor)
+After=pipewire.service
+
+[Service]
+Environment=WLR_BACKENDS=headless
+Environment=WLR_HEADLESS_OUTPUTS=1
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+Environment=WLR_RENDERER=gles2
+Environment=WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128
+ExecStartPre=/bin/rm -f %t/retrohub-wayland.env
+ExecStart=/usr/bin/sway --config /opt/retrohub/server/deploy/sway/config
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

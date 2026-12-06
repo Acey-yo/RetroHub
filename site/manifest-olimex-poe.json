@@ -1,0 +1,11 @@
+{
+  "name": "RetroHub-Empfänger (Olimex ESP32-POE)",
+  "version": "1.0.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [{ "path": "retrohub-esp32-olimex-poe.bin", "offset": 0 }]
+    }
+  ]
+}

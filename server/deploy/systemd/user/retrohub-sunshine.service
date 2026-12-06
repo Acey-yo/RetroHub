@@ -1,0 +1,14 @@
+[Unit]
+Description=Sunshine Streaming (RetroHub)
+After=retrohub-sway.service pipewire-pulse.service
+Requires=retrohub-sway.service
+
+[Service]
+# Warten, bis Sway seine Wayland-Umgebung geschrieben hat
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 40); do [ -s "%t/retrohub-wayland.env" ] && exit 0; sleep 0.5; done; echo "Sway nicht bereit" >&2; exit 1'
+ExecStart=/bin/sh -c 'set -a; . "%t/retrohub-wayland.env"; set +a; exec /usr/bin/sunshine'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Baut ein komplettes Flash-Abbild für ein Board:  ./ci-build.sh olimex-poe|wt32-eth01
+# (ESP-IDF 5.4 muss aktiv sein, ./setup.sh vorher ausgeführt)
+set -euo pipefail
+cd "$(dirname "$0")"
+board="${1:?Board angeben: olimex-poe oder wt32-eth01}"
+case "$board" in
+  olimex-poe) echo "CONFIG_RH_NET_ETH_OLIMEX=y" > board.defaults ;;
+  wt32-eth01) echo "CONFIG_RH_NET_ETH_WT32=y" > board.defaults ;;
+  *) echo "Unbekanntes Board $board" >&2; exit 1 ;;
+esac
+rm -rf build sdkconfig
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;board.defaults" set-target esp32
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;board.defaults" build
+(cd build && esptool.py --chip esp32 merge_bin -o "../retrohub-esp32-$board.bin" \
+  --flash_mode dio --flash_size 4MB @flash_args)
+echo "Fertig: firmware/retrohub-esp32-$board.bin"

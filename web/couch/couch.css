@@ -1,0 +1,406 @@
+/* RetroHub Couch-Oberfläche – für 10-Fuß-Bedienung mit Gamepad/Fernbedienung.
+   Idee: Der Raum nimmt die Farbe der gewählten Konsole an, die Spiele stehen wie
+   Hüllen im Regal und werden beim Auswählen herausgezogen. */
+
+:root {
+  --paper: #ece9e1;
+  --paper-dim: rgba(236, 233, 225, .62);
+  --paper-faint: rgba(236, 233, 225, .34);
+  /* werden per JS je Konsole gesetzt */
+  --bg: #15161c;
+  --bg-2: #0d0e12;
+  --accent: #ff5a36;
+  --board: #2a2b33;
+  --shift: .55s cubic-bezier(.2, .7, .2, 1);
+  font-size: calc(100vw / 96); /* 20 px bei 1920 px Breite, 10 px bei 960 px */
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-2);
+  color: var(--paper);
+  font-family: "Archivo", system-ui, sans-serif;
+  font-stretch: 100%;
+  -webkit-font-smoothing: antialiased;
+  cursor: none;
+}
+
+body.pointer { cursor: default; }
+
+.room {
+  position: relative;
+  height: 100vh;
+  padding: 2.8rem 4.5rem 0;
+  background:
+    linear-gradient(180deg, transparent 55%, rgba(0, 0, 0, .35) 100%),
+    var(--bg);
+  transition: background-color var(--shift);
+  display: grid;
+  grid-template-rows: auto auto 1fr auto auto;
+}
+
+/* ---------- Hintergrundbild (Screenshot des Spiels) ---------- */
+.backdrop {
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: 62vw;
+  height: 74vh;
+  background-size: cover;
+  background-position: center;
+  opacity: 0;
+  transition: opacity .4s ease;
+  -webkit-mask-image: linear-gradient(to left, #000 35%, transparent 100%), linear-gradient(to top, transparent 0%, #000 45%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to left, #000 35%, transparent 100%), linear-gradient(to top, transparent 0%, #000 45%);
+  mask-composite: intersect;
+  filter: saturate(.85);
+  pointer-events: none;
+}
+.backdrop.show { opacity: .42; }
+
+/* ---------- Konsolen-Leiste ---------- */
+.rail {
+  position: relative;
+  display: flex;
+  gap: 1.6rem;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  min-height: 2.2rem;
+}
+
+.rail-item {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: .2rem 0 .45rem;
+  color: var(--paper-faint);
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 600;
+  font-stretch: 112%;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  border-bottom: .22rem solid transparent;
+  transition: color .2s ease, border-color .2s ease;
+}
+.rail-item.selected { color: var(--paper); }
+.zone-rail .rail-item.selected { border-bottom-color: var(--accent); }
+.rail-item .count { font-weight: 400; font-stretch: 90%; margin-left: .35rem; color: var(--paper-faint); }
+
+/* ---------- Konsolenname (das eine große Element) ---------- */
+.masthead { position: relative; margin-top: 1.6rem; }
+
+.console-name {
+  margin: 0;
+  font-size: 7.2rem;
+  font-weight: 820;
+  font-stretch: 125%;
+  line-height: .86;
+  letter-spacing: -.035em;
+  white-space: nowrap;
+  color: var(--paper);
+  text-shadow: 0 .4rem 2.4rem rgba(0, 0, 0, .25);
+  transform-origin: left bottom;
+}
+.console-name.swap { animation: nameIn var(--shift) both; }
+@keyframes nameIn {
+  from { opacity: 0; transform: translateY(1.2rem); font-stretch: 85%; }
+  to { opacity: 1; transform: none; font-stretch: 125%; }
+}
+
+.console-facts {
+  display: flex;
+  gap: 2.2rem;
+  margin: 1.5rem 0 0;
+  font-size: 1.1rem;
+  color: var(--paper-dim);
+}
+
+/* ---------- Ausgewähltes Spiel ---------- */
+.hero {
+  position: relative;
+  align-self: end;
+  padding: 1.4rem 0 1.2rem;
+  max-width: 62rem;
+  min-height: 9rem;
+}
+
+.game-title {
+  margin: 0;
+  font-size: 2.8rem;
+  font-weight: 680;
+  font-stretch: 96%;
+  line-height: 1.04;
+  letter-spacing: -.01em;
+}
+
+.game-facts {
+  display: flex;
+  gap: 2rem;
+  margin: .9rem 0 0;
+  font-size: 1.05rem;
+  color: var(--paper-dim);
+}
+.game-facts div { display: flex; gap: .5rem; }
+.game-facts dt { color: var(--paper-faint); }
+.game-facts dd { margin: 0; }
+.fav-mark { color: var(--accent); }
+
+.game-desc {
+  margin: .9rem 0 0;
+  max-width: 46ch;
+  font-size: 1.08rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- Regal ---------- */
+.shelf {
+  position: relative;
+  margin: 0 -4.5rem;
+  padding: 0 4.5rem;
+  height: 22rem;
+  overflow: hidden;
+}
+
+.shelf-track {
+  position: absolute;
+  left: 4.5rem;
+  bottom: .9rem;
+  display: flex;
+  align-items: flex-end;
+  gap: .32rem;
+  transition: transform .32s cubic-bezier(.25, .8, .25, 1);
+  will-change: transform;
+}
+
+.shelf-board {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: .9rem;
+  background: var(--board);
+  box-shadow: inset 0 .12rem 0 rgba(255, 255, 255, .12), 0 -.1rem 1.4rem rgba(0, 0, 0, .35);
+}
+
+.spine {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 3.1rem;
+  height: 17.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: .18rem .18rem 0 0;
+  background: var(--tone, #444);
+  color: var(--ink, var(--paper));
+  font: inherit;
+  overflow: hidden;
+  transition: width .3s cubic-bezier(.25, .8, .25, 1), transform .3s cubic-bezier(.25, .8, .25, 1),
+              box-shadow .3s ease, height .3s ease;
+  box-shadow: inset -.18rem 0 0 rgba(0, 0, 0, .18), inset .08rem 0 0 rgba(255, 255, 255, .08);
+}
+.spine:nth-child(3n) { height: 16.8rem; }
+.spine:nth-child(5n+2) { height: 17.9rem; }
+
+.spine-title {
+  position: absolute;
+  top: .9rem;
+  left: 50%;
+  max-height: 13rem;
+  transform: translateX(-50%);
+  writing-mode: vertical-rl;
+  font-size: 1.02rem;
+  font-weight: 650;
+  font-stretch: 72%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spine-sys {
+  position: absolute;
+  left: 50%;
+  bottom: .7rem;
+  transform: translateX(-50%);
+  font-size: .62rem;
+  font-weight: 800;
+  font-stretch: 80%;
+  opacity: .75;
+}
+
+.spine-fav {
+  position: absolute;
+  top: .35rem;
+  right: .35rem;
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: var(--paper);
+  opacity: .9;
+}
+
+.spine-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity .25s ease;
+}
+
+.spine.out {
+  width: var(--out-w, 13rem);
+  height: 19.5rem;
+  transform: translateY(-.9rem);
+  box-shadow: 0 1.6rem 2.6rem rgba(0, 0, 0, .5);
+}
+.spine.out .spine-cover.loaded { opacity: 1; }
+.spine.out .spine-title {
+  writing-mode: horizontal-tb;
+  transform: none;
+  left: 1rem; right: 1rem; top: auto; bottom: 2.6rem;
+  max-height: none;
+  white-space: normal;
+  font-size: 1.6rem;
+  font-stretch: 85%;
+  line-height: 1.08;
+}
+.spine.out .spine-cover.loaded ~ .spine-title,
+.spine.out .spine-cover.loaded ~ .spine-sys { visibility: hidden; }
+.spine.out .spine-sys { left: 1rem; transform: none; font-size: .9rem; }
+
+.zone-shelf .spine.out { outline: .2rem solid var(--paper); outline-offset: .25rem; }
+.zone-rail .spine.out { transform: translateY(-.3rem); box-shadow: 0 .8rem 1.6rem rgba(0, 0, 0, .35); }
+
+.empty {
+  position: absolute;
+  left: 4.5rem;
+  bottom: 3rem;
+  max-width: 48ch;
+  font-size: 1.2rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
+}
+
+/* ---------- Bedienhinweise ---------- */
+.hints {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2rem;
+  padding: 1.1rem 0 1.6rem;
+  font-size: .95rem;
+  color: var(--paper-dim);
+}
+.hint { display: flex; align-items: center; gap: .55rem; white-space: nowrap; }
+
+/* Tasten-Symbol nach Position (unten/rechts/links/oben) – passt zu Xbox, PlayStation und Switch */
+.face {
+  position: relative;
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: none;
+}
+.face i {
+  position: absolute;
+  width: .46rem;
+  height: .46rem;
+  border-radius: 50%;
+  border: .09rem solid var(--paper-dim);
+}
+.face i:nth-child(1) { left: .44rem; top: 0; }
+.face i:nth-child(2) { left: 0; top: .44rem; }
+.face i:nth-child(3) { right: 0; top: .44rem; }
+.face i:nth-child(4) { left: .44rem; bottom: 0; }
+.face[data-b="top"] i:nth-child(1),
+.face[data-b="left"] i:nth-child(2),
+.face[data-b="right"] i:nth-child(3),
+.face[data-b="bottom"] i:nth-child(4) { background: var(--paper); border-color: var(--paper); }
+
+.keycap {
+  padding: .08rem .45rem;
+  border: .09rem solid var(--paper-dim);
+  border-radius: .3rem;
+  font-size: .78rem;
+  font-weight: 700;
+  font-stretch: 85%;
+}
+
+/* ---------- Overlays ---------- */
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, .62);
+}
+.overlay[hidden] { display: none; }
+
+.menu-panel {
+  min-width: 30rem;
+  padding: 2.2rem 2.4rem;
+  background: var(--bg);
+  border-left: .4rem solid var(--accent);
+  box-shadow: 0 2rem 4rem rgba(0, 0, 0, .5);
+}
+.menu-title {
+  margin: 0 0 1.2rem;
+  font-size: 2rem;
+  font-weight: 760;
+  font-stretch: 118%;
+}
+.menu-list { list-style: none; margin: 0; padding: 0; }
+.menu-list li {
+  padding: .75rem 1rem;
+  margin: 0 -1rem;
+  font-size: 1.3rem;
+  color: var(--paper-dim);
+  border-radius: .3rem;
+}
+.menu-list li.focus { color: var(--bg-2); background: var(--paper); }
+
+.launching { background: var(--bg-2); }
+.launching-text {
+  font-size: 3.4rem;
+  font-weight: 760;
+  font-stretch: 118%;
+  max-width: 80vw;
+  text-align: center;
+  line-height: 1.05;
+}
+.launching-text small {
+  display: block;
+  margin-top: 1rem;
+  font-size: 1.2rem;
+  font-weight: 450;
+  font-stretch: 100%;
+  color: var(--paper-dim);
+}
+
+.toast {
+  position: fixed;
+  right: 4.5rem;
+  top: 2.6rem;
+  max-width: 34rem;
+  padding: 1rem 1.3rem;
+  background: var(--paper);
+  color: #17181d;
+  font-size: 1.05rem;
+  line-height: 1.4;
+  border-radius: .3rem;
+  box-shadow: 0 1rem 2rem rgba(0, 0, 0, .35);
+}
+.toast.error { background: #ffd9cf; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

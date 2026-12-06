@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RetroHub</title>
+  <link rel="stylesheet" href="/shared/fonts.css">
+  <link rel="stylesheet" href="couch.css">
+</head>
+<body>
+  <div class="room" id="room">
+    <div class="backdrop" id="backdrop" aria-hidden="true"></div>
+
+    <nav class="rail" id="rail" aria-label="Konsolen"></nav>
+
+    <header class="masthead">
+      <h1 class="console-name" id="consoleName">RetroHub</h1>
+      <p class="console-facts" id="consoleFacts"></p>
+    </header>
+
+    <section class="hero" id="hero" aria-live="polite">
+      <h2 class="game-title" id="gameTitle"></h2>
+      <dl class="game-facts" id="gameFacts"></dl>
+      <p class="game-desc" id="gameDesc"></p>
+    </section>
+
+    <section class="shelf" aria-label="Spiele">
+      <div class="shelf-track" id="shelf"></div>
+      <div class="shelf-board" aria-hidden="true"></div>
+    </section>
+
+    <footer class="hints" id="hints"></footer>
+  </div>
+
+  <div class="overlay" id="menu" hidden>
+    <div class="menu-panel">
+      <h2 class="menu-title">Menü</h2>
+      <ul class="menu-list" id="menuList"></ul>
+    </div>
+  </div>
+
+  <div class="overlay launching" id="launching" hidden>
+    <p class="launching-text" id="launchingText"></p>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="couch.js"></script>
+</body>
+</html>

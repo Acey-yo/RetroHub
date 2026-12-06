@@ -1,0 +1,13 @@
+[Unit]
+Description=RetroHub: udev-Datenbank des Proxmox-Hosts einblenden (Gamepad-Erkennung)
+DefaultDependencies=no
+Before=retrohub-inputd.service user@1000.service
+ConditionPathIsDirectory=/mnt/host-udev/data
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'mkdir -p /run/udev && mountpoint -q /run/udev || mount --bind /mnt/host-udev /run/udev'
+
+[Install]
+WantedBy=multi-user.target

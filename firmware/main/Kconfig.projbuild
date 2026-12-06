@@ -1,0 +1,42 @@
+menu "RetroHub Empfänger"
+
+    config RH_DEVICE_NAME
+        string "Name des Empfängers (erscheint in RetroHub)"
+        default "Wohnzimmer"
+
+    choice RH_NET
+        prompt "Netzwerk"
+        default RH_NET_ETH_OLIMEX
+        help
+            Ethernet ist empfohlen: Bluetooth hat dann die Antenne für sich allein.
+
+        config RH_NET_ETH_OLIMEX
+            bool "Ethernet – Olimex ESP32-POE / ESP32-POE-ISO (LAN8720)"
+        config RH_NET_ETH_WT32
+            bool "Ethernet – WT32-ETH01 (LAN8720)"
+        config RH_NET_WIFI
+            bool "Nur WLAN"
+    endchoice
+
+    config RH_WIFI_SSID
+        string "WLAN-Name (bei Ethernet: Rückfalllösung, leer = aus)"
+        default ""
+
+    config RH_WIFI_PASSWORD
+        string "WLAN-Passwort"
+        default ""
+
+    config RH_SERVER_IP
+        string "RetroHub-Server-IP (leer = automatisch per Broadcast finden)"
+        default ""
+
+    config RH_UDP_PORT
+        int "UDP-Port des RetroHub-Servers"
+        default 48200
+
+    config RH_ETH_LINK_TIMEOUT_S
+        int "Sekunden ohne Ethernet-Link, bevor WLAN genutzt wird"
+        default 12
+        depends on !RH_NET_WIFI
+
+endmenu

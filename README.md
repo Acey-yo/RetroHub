@@ -1,0 +1,209 @@
+# RetroHub
+
+Retro-Spiele (NES, SNES, N64, PlayStation, Mega Drive, GBA …) laufen in einem Container auf dem
+Proxmox-Server und werden per Moonlight-Protokoll auf den Fernseher gestreamt. Auf dem TV wählst du
+Konsole und Spiel in einer eigenen Oberfläche, die Controller hängen per Bluetooth an einem ESP32 in
+Sofanähe statt am Fire TV.
+
+```
+ Controller ))) Bluetooth ))) ESP32 (LAN, externe Antenne)
+                                 │  UDP 48200: Tasten, Sticks  ▲ Rumble, Spieler-LED
+                                 ▼                             │
+ ┌──────────────── Proxmox-LXC "retrohub" (HP t740, Vega 8) ───┴──────────────┐
+ │ retrohub-inputd  → 4 virtuelle Xbox-360-Pads (uinput)                       │
+ │ Sway (headless)  → Chromium-Launcher  /  RetroArch + Cores                  │
+ │ Sunshine         → erfasst die Sway-Anzeige, kodiert per VA-API (H.264/HEVC)│
+ │ RetroHub-Dienst  → Web-Einstellungen, Bibliothek, Cover, Sitzungssteuerung  │
+ └──────────────────────────────────┬───────────────────────────────────────────┘
+                                    │  Moonlight-Protokoll (Video/Audio)
+                                    ▼
+ Fire TV:  RetroHub-App (Konsolen-/Spielauswahl)  →  startet Moonlight direkt ins Spiel
+```
+
+## Was drin ist
+
+| Teil | Ordner | Stand |
+|---|---|---|
+| Server: API, Bibliothek, Cover, Sitzungen, Sunshine-Steuerung | `server/retrohub` | im Simulationsmodus getestet |
+| Input-Daemon (ESP32 → virtuelle Gamepads, Rumble, Menü-Navigation) | `server/inputd` | Protokoll mit simuliertem ESP32 getestet |
+| Couch-Oberfläche (TV-App und im Stream) | `web/couch` | im Browser getestet (1080p und Fire-TV-Auflösung) |
+| Einstellungen (Handy/PC) | `web/admin` | im Browser getestet |
+| Proxmox-Skripte und Installer | `proxmox/`, `server/install.sh` | geschrieben, **noch nicht auf echter Hardware gelaufen** |
+| ESP32-Firmware (Bluepad32) | `firmware/` | wird von GitHub Actions gebaut; Flash-Seite unter acey-yo.github.io/retrohub |
+| Fire-TV-App (Kotlin) | `tvapp/` | wird von GitHub Actions gebaut und im Release veröffentlicht |
+
+## Was du brauchst
+
+- **Server:** HP t740 mit Proxmox VE 8/9. Die Vega-8-Grafik kodiert H.264 und HEVC per VA-API und
+  schafft N64/PS1 mit Hochskalierung. Der Server muss im selben Netz wie der Fernseher stehen.
+- **Fernseher:** Fire TV mit **Fire OS** (4K Max, 4K Plus, Cube, TVs mit Fire TV). Geräte mit
+  **Vega OS** (Fire TV Stick 4K *Select*, neuer Stick HD) können keine Apps nachladen.
+  Moonlight aus dem Amazon Appstore installieren.
+- **Bluetooth-Empfänger:** ein klassischer ESP32 (nicht S3/C3 – die können kein Bluetooth Classic
+  für PlayStation- und Switch-Controller). Empfehlung: **Olimex ESP32-POE-EA** (Ethernet, PoE,
+  externe Antenne, ca. 20 €). Günstige Alternative: WT32-ETH01. Ein normales ESP32-DevKit geht auch
+  per WLAN.
+- **Controller:** DualSense, DualShock 4, Xbox One/Series, Switch Pro, Joy-Con, 8BitDo …
+
+## Installation
+
+### 1. Container auf dem Proxmox-Host anlegen
+
+In der Shell des Proxmox-Hosts (Weboberfläche → Knoten → *Shell*):
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Acey-yo/retrohub/main/proxmox/create-lxc.sh)"
+```
+
+Das Skript fragt Container-ID, Speicher, CPU-Kerne, RAM, Netzwerk und optional einen ROM-Ordner auf
+dem Host ab (Enter übernimmt den Vorschlag). Dann lädt es `uinput`, legt udev-Regeln auf dem Host an
+(GPU, virtuelle Gamepads), erstellt einen **privilegierten** Debian-13-Container mit durchgereichter
+Grafik und `/dev/input`, klont dieses Repository hinein und startet `server/install.sh`. Der
+Installer richtet Sway, PipeWire, Sunshine, RetroArch, Chromium, die Cores (vom libretro-Buildbot),
+die Fire-TV-App zum Herunterladen und alle Dienste ein. Am Ende stehen Adresse, **Admin-Token** und
+Root-Passwort in der Ausgabe; Token und Sunshine-Passwort liegen auch in `/etc/retrohub/retrohub.env`.
+
+Ohne ROM-Ordner liegen die ROMs im Container unter `/srv/retrohub/roms/<konsole>/`. Ein Ordner auf
+dem Host (z. B. eine NAS-Freigabe unter `/mnt/pve/…`) wird nach `/srv/retrohub/roms` eingebunden.
+
+Ohne Rückfragen: `NONINTERACTIVE=1 CTID=150 CORES=6 IP=192.168.40.50/24 GW=192.168.40.1` vor
+`bash -c …` setzen.
+
+**Aktualisieren:** auf dem Proxmox-Host `pct exec <ID> -- retrohub-update` – holt den neuesten Stand
+von GitHub, führt den Installer erneut aus und lädt App und Firmware neu.
+
+### 2. ROMs und BIOS
+
+Ordnernamen wie bei EmuDeck/ES-DE: `nes`, `snes`, `n64`, `gb`, `gbc`, `gba`, `nds`, `psx`, `psp`,
+`mastersystem`, `megadrive` (oder `genesis`), `gamegear`, `dreamcast`, `pcengine`, `atari2600`,
+`arcade`. Deine EmuDeck-Sammlung passt also direkt. Mehr-Disc-Spiele als `.m3u`, die einzelnen
+`.cue/.bin` werden dann ausgeblendet.
+
+Hast du schon ES-DE-Medien (Cover, Screenshots) und Gamelists, trage die Ordner unter
+*Einstellungen → System* ein – RetroHub übernimmt Cover, Namen und Beschreibungen. Fehlende Cover
+lädt *Bibliothek → Fehlende Cover laden* von libretro-thumbnails.
+
+BIOS-Dateien (z. B. `scph5501.bin` für PS1) nach `/srv/retrohub/bios/`. PCSX ReARMed (Standard für
+PS1) läuft auch ohne.
+
+### 3. Fernseher mit Moonlight koppeln
+
+Moonlight auf dem Fire TV öffnen → Server **RetroHub** wählen → PIN erscheint → in den
+RetroHub-Einstellungen unter *Stream & Moonlight* eingeben. Danach zeigt Moonlight die App
+„RetroHub“ und – falls aktiviert – jede Konsole als eigene Kachel.
+
+Empfohlene Moonlight-Einstellungen: 1080p, 60 FPS, 15–25 Mbit/s (WLAN), HEVC, „Niedrigste Latenz“.
+Fire TV am besten im 5-GHz-WLAN oder per LAN-Adapter.
+
+### 4. ESP32 flashen
+
+Am Computer in Chrome oder Edge **https://acey-yo.github.io/retrohub/** öffnen, Board wählen,
+*Firmware installieren*. Danach ans LAN stecken – der Empfänger findet RetroHub per Broadcast und
+erscheint unter *Controller*. Details und Selbstbauen: [`firmware/README.md`](firmware/README.md).
+
+### 5. Fire-TV-App
+
+1. Fire TV: *Einstellungen → Mein Fire TV → Entwickleroptionen → Apps unbekannter Herkunft* für
+   die App *Downloader* erlauben (Downloader aus dem Appstore installieren).
+2. In Downloader die Adresse **`<container-ip>:8787/app`** eingeben – die APK wird geladen und
+   installiert.
+3. RetroHub starten; die App findet den Server oder fragt nach der Adresse.
+
+Mehr dazu: [`tvapp/README.md`](tvapp/README.md).
+
+## Bedienung
+
+**Auswahl (TV-App und im Stream)** – Tastensymbole nach Position, gilt für Xbox, PlayStation und Switch:
+
+| Taste | Wirkung |
+|---|---|
+| Steuerkreuz / linker Stick | Spiele im Regal bzw. Konsolen oben wechseln |
+| unten (A / Kreuz / B) | Spiel starten |
+| rechts (B / Kreis / A) | zurück zur Konsolenleiste |
+| oben (Y / Dreieck / X) | Favorit an/aus |
+| L1 / R1 | vorherige/nächste Konsole |
+| Start, Home | Menü (zufälliges Spiel, Stream beenden …) |
+
+Die Fire-TV-Fernbedienung funktioniert genauso (Steuerkreuz, OK, Zurück, Menü-Taste).
+
+**Im Spiel** (Select gedrückt halten, umstellbar auf Home):
+
+| Kombination | Wirkung |
+|---|---|
+| Select + Start | Spiel beenden (zweimal drücken) – speichert automatisch |
+| Select + linke Taste (X / Quadrat / Y) | RetroArch-Menü |
+| Select + R1 / L1 | Spielstand speichern / laden |
+| Select + R2 | Vorspulen |
+
+Spiel beenden heißt in der TV-App: Stream endet, du bist wieder in der Auswahl. Wer lieber im
+Stream bleibt, schaltet *Nach Spielende zurück zur Spieleauswahl im Stream* ein.
+
+## Einstellungen
+
+`http://<container-ip>:8787/admin/` – fürs Handy gebaut:
+
+- **Übersicht:** Zustandsprüfung (GPU, Encoder, uinput, RetroArch, Cores, Sunshine, Input-Dienst),
+  laufendes Spiel beenden.
+- **Bibliothek:** Scan, Cover laden, Konsolen an/aus, Emulator-Core je Konsole, ROM-Upload,
+  Cover ersetzen, BIOS-Status.
+- **Controller:** ESP32-Empfänger, verbundene Controller, feste Spieler-Slots, neue Controller
+  sperren, Kopplungen löschen, Vibrationstest, Totzone.
+- **Stream & Moonlight:** Fernseher koppeln/entkoppeln, Auflösung, FPS, Encoder, HEVC, Bitrate.
+- **Emulation:** Bildfilter (Röhren-TV, LCD), Seitenverhältnis, Run-Ahead, Spielstände, Hotkeys.
+- **System:** Ordner, Protokolle.
+
+## Sicherheit
+
+- Die Einstellungen sind per Admin-Token geschützt. Die Couch-API (Spiele anzeigen und starten)
+  ist im LAN offen, damit die TV-App ohne Anmeldung läuft. Für Zugriff von außen RetroHub hinter
+  Traefik mit Pocket-ID-Forward-Auth legen – nur `/admin` schützen, `/couch`, `/api`, `/ws` und
+  `/shared` müssen für die TV-App erreichbar bleiben.
+- Der Container ist **privilegiert** (nötig für virtuelle Gamepads und die udev-Datenbank des Hosts)
+  und die udev-Regel macht `/dev/uinput` und den Render-Node auf dem Host für alle Benutzer
+  zugänglich. Auf einem Proxmox-Host ohne weitere Benutzerkonten ist das vertretbar, sollte aber
+  bewusst sein.
+- Bluepad32/BTstack sind für private Nutzung frei; für kommerzielle Produkte braucht BTstack eine
+  Lizenz.
+
+## Grenzen und offene Punkte
+
+- **Nicht auf echter Hardware erprobt.** Getestet wurden Backend-Abläufe (Stream starten, Spiel aus
+  der TV-App vormerken, zurück zum Launcher, Stream beenden) mit Platzhalter-Prozessen, das
+  UDP-Protokoll mit einem simulierten ESP32, die Oberflächen im Browser und der Firmware-Build.
+  Der erste echte Lauf auf dem t740 ist der eigentliche Test – Protokolle stehen unter *System*.
+- **VIDAA (Hisense):** dort gibt es kein Moonlight. Plan für Phase 3: Browser-Client
+  (Moonlight-Web per WebRTC) plus Couch-Oberfläche im VIDAA-Browser. Weil die Controller am ESP32
+  hängen, muss der Fernseher dafür nur Video abspielen. Ob der VIDAA-Browser WebCodecs/WebRTC
+  ausreichend kann, muss am Gerät geprüft werden.
+- Ein Spieler-Stream gleichzeitig (eine Sway-Anzeige). Mehrere Fernseher parallel bräuchten Wolf
+  (Games on Whales) statt Sunshine.
+
+## Projektstruktur
+
+```
+proxmox/            create-lxc.sh, update-lxc.sh (laufen auf dem Proxmox-Host)
+site/               Flash-Seite für den ESP32 (GitHub Pages)
+.github/workflows/  baut APK und Firmware, Release bei Tags, Flash-Seite
+server/
+  install.sh        Installer im Container
+  retrohub/         Python-Dienst (FastAPI)
+  inputd/           Input-Daemon (läuft als root)
+  bin/              retrohub-session (von Sunshine gestartet)
+  deploy/           systemd-Units, Sway-Konfiguration, udev-Regel, RetroArch-Autoconfig
+  tools/            fake_esp32.py – ESP32-Simulator zum Testen
+web/couch           Couch-Oberfläche
+web/admin           Einstellungen
+firmware/           ESP32-Firmware (ESP-IDF 5.4 + Bluepad32 4.2.0)
+tvapp/              Fire-TV-App
+docs/PROTOKOLL.md   UDP-Protokoll ESP32 ↔ Server
+```
+
+## Fehlersuche
+
+| Problem | Prüfen |
+|---|---|
+| Moonlight findet den Server nicht | Sunshine läuft? `systemctl --user status retrohub-sunshine` als Benutzer retrohub; Ports 47984–48010 im LAN offen |
+| Schwarzes Bild | `journalctl --user -u retrohub-sway` – Render-Node vorhanden? `vainfo --display drm --device /dev/dri/renderD128` |
+| Ruckeln | Unter *Übersicht* muss „Hardware-Encoder (VA-API)“ grün sein; Bitrate senken; Fire TV per 5 GHz |
+| Controller reagiert im Spiel nicht | *Controller*: ist ein Spieler zugewiesen? `ls /run/udev/data | head` im Container (udev-Brücke aktiv?) |
+| ESP32 taucht nicht auf | Serielle Konsole: `idf.py monitor`; Broadcast im LAN erlaubt? Sonst Server-IP in der Firmware fest eintragen |

@@ -1,0 +1,14 @@
+[Unit]
+Description=RetroHub (Web-Oberfläche, API, Sitzungssteuerung)
+After=retrohub-sway.service
+Wants=retrohub-sway.service retrohub-sunshine.service
+
+[Service]
+EnvironmentFile=/etc/retrohub/retrohub.env
+WorkingDirectory=/opt/retrohub/server
+ExecStart=/opt/retrohub/venv/bin/python -m retrohub --host 0.0.0.0 --port 8787
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

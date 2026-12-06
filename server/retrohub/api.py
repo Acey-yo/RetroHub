@@ -1,0 +1,521 @@
+"""RetroHub HTTP-API, WebSocket und statische Oberflächen."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import shutil
+import socket
+import subprocess
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import __version__, retroarch
+from .config import DATA_DIR, WEB_DIR, Settings
+from .covers import Covers
+from .events import EventHub
+from .inputlink import InputLink
+from .library import Library
+from .session import SessionManager, apply_output, chromium_binary, runtime_dir
+from .sunshine import Sunshine, SunshineError
+from .systems import BY_ID, SYSTEMS
+
+log = logging.getLogger("retrohub.api")
+
+settings = Settings()
+events = EventHub()
+library = Library(DATA_DIR / "library.db", settings)
+covers = Covers(settings, library)
+session = SessionManager(settings, library, events, DATA_DIR / "logs")
+sunshine = Sunshine(settings)
+inputlink = InputLink(events)
+ADMIN_TOKEN = os.environ.get("RETROHUB_ADMIN_TOKEN", "")
+REPO = os.environ.get("RETROHUB_REPO", "Acey-yo/retrohub")
+DOWNLOAD_DIR = DATA_DIR / "download"
+DOWNLOADS = {
+    "retrohub-tv.apk": "Fire-TV-App",
+    "retrohub-esp32-olimex-poe.bin": "ESP32-Firmware Olimex ESP32-POE",
+    "retrohub-esp32-wt32-eth01.bin": "ESP32-Firmware WT32-ETH01",
+}
+
+
+# ---------------------------------------------------------------- Hilfen
+def require_admin(x_retrohub_token: str | None = Header(default=None), token: str | None = Query(default=None)):
+    if ADMIN_TOKEN and (x_retrohub_token or token) != ADMIN_TOKEN:
+        raise HTTPException(401, "Admin-Token fehlt oder ist falsch")
+
+
+def _game_or_404(gid: str) -> dict:
+    g = library.get(gid)
+    if not g:
+        raise HTTPException(404, "Spiel nicht gefunden")
+    return g
+
+
+async def _apply_sunshine() -> dict:
+    try:
+        return await sunshine.apply(library.systems_summary(), session.stream_active)
+    except OSError as exc:
+        log.warning("Sunshine-Konfiguration nicht geschrieben: %s", exc)
+        return {"changed": False, "error": str(exc)}
+
+
+async def _session_follower() -> None:
+    """Reagiert auf Sitzungswechsel: Menü-Navigation per Controller nur außerhalb von Spielen,
+    aufgeschobener Sunshine-Neustart nach Streamende."""
+    q = events.subscribe()
+    try:
+        while True:
+            ev = await q.get()
+            if ev.get("type") != "session":
+                continue
+            await inputlink.configure(settings.section("input"), ev.get("state") == "playing")
+            if not ev.get("stream_active") and sunshine.restart_pending:
+                await sunshine.restart()
+    finally:
+        events.unsubscribe(q)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    inputlink.start()
+    await inputlink.configure(settings.section("input"), False)
+    await apply_output(settings, DATA_DIR)
+    follower = asyncio.create_task(_session_follower())
+    if library.count() == 0:
+        await asyncio.to_thread(library.scan)
+    asyncio.create_task(_apply_sunshine())
+    yield
+    follower.cancel()
+    await inputlink.stop()
+    if session.stream_active:
+        await session.stream_stop("RetroHub wird beendet")
+
+
+app = FastAPI(title="RetroHub", version=__version__, lifespan=lifespan)
+
+
+# ---------------------------------------------------------------- Modelle
+class LaunchBody(BaseModel):
+    game_id: str
+    mode: str = "app"  # app | stream
+
+
+class StreamBody(BaseModel):
+    system: str | None = None
+
+
+class FavoriteBody(BaseModel):
+    favorite: bool
+
+
+class PairBody(BaseModel):
+    pin: str
+    name: str = "Fernseher"
+
+
+class UnpairBody(BaseModel):
+    uuid: str
+
+
+class Esp32Cmd(BaseModel):
+    action: str  # allow_new | deny_new | forget | reboot | disconnect
+    index: int | None = None
+
+
+class RumbleBody(BaseModel):
+    pad: int
+
+
+# ---------------------------------------------------------------- Öffentlich (Couch / TV-App)
+@app.get("/api/info")
+async def info():
+    g = settings.section("general")
+    return {
+        "name": g["server_name"], "version": __version__,
+        "moonlight": {"pc_name": g["moonlight_pc_name"], "app_name": g["moonlight_app_name"]},
+        "admin_protected": bool(ADMIN_TOKEN), "hostname": socket.gethostname(),
+        "session": session.snapshot(),
+    }
+
+
+@app.get("/api/systems")
+async def systems(all: bool = False):
+    items = library.systems_summary()
+    return [s for s in items if all or (s["enabled"] and s["games"] > 0)]
+
+
+@app.get("/api/home")
+async def home():
+    return {
+        "systems": [s for s in library.systems_summary() if s["enabled"] and s["games"] > 0],
+        "recent": library.recent(12),
+        "favorites": library.games(favorites=True, limit=24),
+        "session": session.snapshot(),
+    }
+
+
+@app.get("/api/games")
+async def games(system: str | None = None, q: str | None = None, favorites: bool = False):
+    if system and system not in BY_ID:
+        raise HTTPException(404, "Unbekanntes System")
+    return library.games(system=system, q=q, favorites=favorites)
+
+
+@app.get("/api/games/{gid}")
+async def game(gid: str):
+    g = _game_or_404(gid)
+    out = library.public(g)
+    out["has_cover"] = covers.cover_path(g) is not None
+    out["has_snap"] = covers.snap_path(g) is not None
+    out["system_name"] = BY_ID[g["system"]].name
+    return out
+
+
+def _image_response(p: Path | None) -> FileResponse:
+    if not p:
+        raise HTTPException(404, "Kein Bild")
+    return FileResponse(p, headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/games/{gid}/cover")
+async def game_cover(gid: str):
+    return _image_response(covers.cover_path(_game_or_404(gid)))
+
+
+@app.get("/api/games/{gid}/snap")
+async def game_snap(gid: str):
+    return _image_response(covers.snap_path(_game_or_404(gid)))
+
+
+@app.post("/api/games/{gid}/favorite")
+async def favorite(gid: str, body: FavoriteBody):
+    _game_or_404(gid)
+    library.set_favorite(gid, body.favorite)
+    return {"ok": True}
+
+
+@app.post("/api/launch")
+async def launch(body: LaunchBody):
+    if body.mode not in ("app", "stream"):
+        raise HTTPException(400, "mode muss 'app' oder 'stream' sein")
+    try:
+        return await session.request_launch(body.game_id, body.mode)
+    except KeyError:
+        raise HTTPException(404, "Spiel nicht gefunden")
+    except FileNotFoundError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.get("/api/session")
+async def get_session():
+    return session.snapshot()
+
+
+@app.post("/api/session/stop-game")
+async def stop_game():
+    await session.stop_game()
+    return session.snapshot()
+
+
+@app.post("/api/stream/start")
+async def stream_start(body: StreamBody):
+    if body.system and body.system not in BY_ID:
+        raise HTTPException(404, "Unbekanntes System")
+    return await session.stream_start(body.system)
+
+
+@app.post("/api/stream/stop")
+async def stream_stop():
+    return await session.stream_stop("angefordert")
+
+
+@app.get("/api/stream/wait")
+async def stream_wait(timeout: float = 25):
+    """Long-Poll für retrohub-session: kehrt zurück, sobald sich die Sitzung ändert."""
+    if session.stream_active:
+        await session.wait_change(min(max(timeout, 1), 55))
+    return session.snapshot()
+
+
+@app.websocket("/ws")
+async def ws(websocket: WebSocket):
+    await websocket.accept()
+    q = events.subscribe()
+    try:
+        await websocket.send_json({"type": "session", **session.snapshot()})
+        await websocket.send_json({"type": "controllers", **inputlink.status})
+        while True:
+            ev = await q.get()
+            await websocket.send_json(ev)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        events.unsubscribe(q)
+
+
+# ---------------------------------------------------------------- Admin
+admin = [Depends(require_admin)]
+
+
+@app.get("/api/settings", dependencies=admin)
+async def get_settings():
+    return settings.public()
+
+
+@app.put("/api/settings", dependencies=admin)
+async def put_settings(patch: dict):
+    if "systems" in patch:
+        for sid, val in patch["systems"].items():
+            if sid not in BY_ID:
+                raise HTTPException(400, f"Unbekanntes System {sid}")
+            if "core" in val and val["core"] not in [c.id for c in BY_ID[sid].cores]:
+                raise HTTPException(400, f"Unbekannter Core {val['core']}")
+    data = settings.update(patch)
+    await inputlink.configure(data["input"], session.state == "playing")
+    if "stream" in patch:
+        await apply_output(settings, DATA_DIR)
+    result = await _apply_sunshine()
+    return {"settings": settings.public(), "sunshine": result}
+
+
+@app.post("/api/library/scan", dependencies=admin)
+async def scan():
+    stats = await asyncio.to_thread(library.scan)
+    await _apply_sunshine()
+    events.publish({"type": "library", "stats": stats})
+    return stats
+
+
+@app.post("/api/library/covers", dependencies=admin)
+async def fetch_covers(system: str | None = None):
+    if covers.fetching:
+        return {"status": "läuft", **covers.progress}
+
+    async def run():
+        res = await covers.fetch_missing(system)
+        events.publish({"type": "covers", **res})
+
+    asyncio.create_task(run())
+    return {"status": "gestartet"}
+
+
+@app.get("/api/library/status", dependencies=admin)
+async def library_status():
+    return {"scanning": library.scanning, "last_scan": library.last_scan, "stats": library.last_scan_stats,
+            "covers": {"running": covers.fetching, **covers.progress}, "games": library.count(),
+            "roms_path": settings.get("paths", "roms")}
+
+
+@app.post("/api/library/upload", dependencies=admin)
+async def upload_rom(system: str, file: UploadFile = File(...)):
+    sysdef = BY_ID.get(system)
+    if not sysdef:
+        raise HTTPException(404, "Unbekanntes System")
+    name = Path(file.filename or "").name
+    if not name or Path(name).suffix.lower() not in sysdef.extensions + (".bin", ".cue"):
+        raise HTTPException(400, f"Dateityp passt nicht zu {sysdef.name}")
+    folders = library.system_folders().get(system)
+    target_dir = folders[0] if folders else Path(settings.get("paths", "roms")) / sysdef.folders[0]
+    target_dir.mkdir(parents=True, exist_ok=True)
+    dest = target_dir / name
+    with dest.open("wb") as fh:
+        while chunk := await file.read(1 << 20):
+            fh.write(chunk)
+    stats = await asyncio.to_thread(library.scan)
+    return {"saved": str(dest), "scan": stats}
+
+
+@app.post("/api/games/{gid}/cover", dependencies=admin)
+async def upload_cover(gid: str, file: UploadFile = File(...)):
+    _game_or_404(gid)
+    data = await file.read()
+    if len(data) > 15 * 1024 * 1024:
+        raise HTTPException(413, "Bild zu groß")
+    p = await covers.save_upload(gid, data, Path(file.filename or "x.png").suffix)
+    return {"saved": str(p)}
+
+
+@app.get("/api/bios", dependencies=admin)
+async def bios():
+    base = Path(settings.get("paths", "bios"))
+    out = []
+    for s in SYSTEMS:
+        for b in s.bios:
+            out.append({"system": s.id, "system_name": s.name, "file": b.file, "required": b.required,
+                        "note": b.note, "present": (base / b.file).is_file()})
+    return out
+
+
+@app.get("/api/cores", dependencies=admin)
+async def cores():
+    installed = retroarch.installed_cores(settings)
+    return {"installed": sorted(installed), "path": settings.get("paths", "cores")}
+
+
+@app.get("/api/sunshine/status", dependencies=admin)
+async def sunshine_status():
+    return await sunshine.status()
+
+
+@app.post("/api/sunshine/pair", dependencies=admin)
+async def sunshine_pair(body: PairBody):
+    try:
+        ok = await sunshine.pair(body.pin.strip(), body.name.strip() or "Fernseher")
+    except SunshineError as exc:
+        raise HTTPException(502, str(exc))
+    if not ok:
+        raise HTTPException(409, "Pairing fehlgeschlagen – PIN prüfen und in Moonlight erneut starten")
+    return {"ok": True}
+
+
+@app.post("/api/sunshine/unpair", dependencies=admin)
+async def sunshine_unpair(body: UnpairBody):
+    try:
+        return {"ok": await sunshine.unpair(body.uuid)}
+    except SunshineError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/api/sunshine/apply", dependencies=admin)
+async def sunshine_apply():
+    return await _apply_sunshine()
+
+
+@app.get("/api/controllers")
+async def controllers():
+    return inputlink.status
+
+
+@app.post("/api/esp32/{esp_id}/cmd", dependencies=admin)
+async def esp32_cmd(esp_id: str, body: Esp32Cmd):
+    if body.action not in ("allow_new", "deny_new", "forget", "reboot", "disconnect"):
+        raise HTTPException(400, "Unbekannte Aktion")
+    ok = await inputlink.send({"cmd": "esp32", "id": esp_id, "action": body.action, "index": body.index})
+    if not ok:
+        raise HTTPException(503, "Input-Daemon nicht erreichbar")
+    return {"ok": True}
+
+
+@app.post("/api/controllers/rumble", dependencies=admin)
+async def rumble(body: RumbleBody):
+    ok = await inputlink.send({"cmd": "rumble_test", "pad": body.pad})
+    if not ok:
+        raise HTTPException(503, "Input-Daemon nicht erreichbar")
+    return {"ok": True}
+
+
+LOG_SOURCES = {
+    "retrohub": ["journalctl", "--user", "-u", "retrohub.service"],
+    "sunshine": ["journalctl", "--user", "-u", "retrohub-sunshine.service"],
+    "sway": ["journalctl", "--user", "-u", "retrohub-sway.service"],
+    "inputd": ["journalctl", "-u", "retrohub-inputd.service"],
+}
+
+
+@app.get("/api/logs", dependencies=admin)
+async def logs(source: str = "retrohub", lines: int = 200):
+    lines = max(10, min(lines, 2000))
+    if source in ("retroarch", "launcher"):
+        p = DATA_DIR / "logs" / f"{source}.log"
+        text = p.read_text("utf-8", errors="replace")[-200_000:] if p.exists() else ""
+        return {"source": source, "text": "\n".join(text.splitlines()[-lines:])}
+    cmd = LOG_SOURCES.get(source)
+    if not cmd:
+        raise HTTPException(400, "Unbekannte Quelle")
+    try:
+        res = await asyncio.to_thread(subprocess.run, cmd + ["-n", str(lines), "--no-pager", "-o", "short-iso"],
+                                      capture_output=True, text=True, timeout=10)
+        return {"source": source, "text": res.stdout or res.stderr}
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"source": source, "text": f"Logs nicht lesbar: {exc}"}
+
+
+@app.get("/api/diagnostics", dependencies=admin)
+async def diagnostics():
+    st = settings.section("stream")
+    paths = settings.section("paths")
+    rt = runtime_dir()
+    checks = [
+        ("Grafik (Render-Node)", Path(st["render_device"]).exists(), st["render_device"]),
+        ("/dev/uinput", Path("/dev/uinput").exists(), "virtuelle Gamepads"),
+        ("RetroArch", retroarch.find_retroarch() is not None, retroarch.find_retroarch() or "nicht gefunden"),
+        ("Chromium (Launcher im Stream)", chromium_binary() is not None, chromium_binary() or "nicht gefunden"),
+        ("Cores installiert", bool(retroarch.installed_cores(settings)), f"{len(retroarch.installed_cores(settings))} Cores"),
+        ("ROM-Ordner", Path(paths["roms"]).is_dir(), paths["roms"]),
+        ("BIOS-Ordner", Path(paths["bios"]).is_dir(), paths["bios"]),
+        ("Sway-Sitzung", any(rt.glob("wayland-*")), str(rt)),
+        ("Input-Daemon", inputlink.status.get("online", False), "retrohub-inputd"),
+    ]
+    sun = await sunshine.status()
+    checks.append(("Sunshine", sun.get("online", False), sun.get("version") or sun.get("error", "")))
+    vainfo = shutil.which("vainfo")
+    if vainfo:
+        try:
+            res = await asyncio.to_thread(subprocess.run, [vainfo, "--display", "drm", "--device", st["render_device"]],
+                                          capture_output=True, text=True, timeout=10)
+            enc = [l.strip() for l in res.stdout.splitlines() if "EncSlice" in l]
+            checks.append(("Hardware-Encoder (VA-API)", bool(enc), ", ".join(e.split(":")[0] for e in enc) or "keiner gefunden"))
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return [{"name": n, "ok": bool(ok), "detail": d} for n, ok, d in checks]
+
+
+# ---------------------------------------------------------------- Downloads
+def _flasher_url() -> str:
+    owner, _, name = REPO.partition("/")
+    return f"https://{owner.lower()}.github.io/{name}/"
+
+
+@app.get("/api/downloads")
+async def downloads():
+    files = []
+    for name, label in DOWNLOADS.items():
+        p = DOWNLOAD_DIR / name
+        files.append({"name": name, "label": label, "available": p.is_file(),
+                      "size": p.stat().st_size if p.is_file() else 0, "url": f"/download/{name}"})
+    return {"files": files, "repo": REPO, "releases": f"https://github.com/{REPO}/releases/latest",
+            "flasher": _flasher_url()}
+
+
+@app.get("/download/{name}")
+async def download(name: str):
+    p = DOWNLOAD_DIR / name
+    if name not in DOWNLOADS or not p.is_file():
+        raise HTTPException(404, "Datei nicht vorhanden – im Container retrohub-update ausführen")
+    media = "application/vnd.android.package-archive" if name.endswith(".apk") else "application/octet-stream"
+    return FileResponse(p, media_type=media, filename=name)
+
+
+@app.get("/app")
+async def app_download():
+    """Kurze Adresse für die Downloader-App auf dem Fire TV: <ip>:8787/app"""
+    p = DOWNLOAD_DIR / "retrohub-tv.apk"
+    if p.is_file():
+        return FileResponse(p, media_type="application/vnd.android.package-archive", filename="retrohub-tv.apk")
+    return HTMLResponse(
+        "<h1>RetroHub-App noch nicht vorhanden</h1>"
+        f"<p>Im Container <code>retrohub-update</code> ausführen oder die APK von "
+        f"<a href='https://github.com/{REPO}/releases/latest'>GitHub</a> laden.</p>", status_code=404)
+
+
+# ---------------------------------------------------------------- Statische Oberflächen
+@app.get("/")
+async def root():
+    return RedirectResponse("/admin/")
+
+
+for _name in ("admin", "couch", "shared"):
+    _dir = WEB_DIR / _name
+    if _dir.is_dir():
+        app.mount(f"/{_name}", StaticFiles(directory=_dir, html=True), name=_name)
+
+
+@app.exception_handler(SunshineError)
+async def sunshine_error(_: Request, exc: SunshineError):
+    return JSONResponse({"detail": str(exc)}, status_code=502)

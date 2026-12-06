@@ -1,0 +1,569 @@
+#!/usr/bin/env python3
+"""RetroHub Input-Daemon
+
+Empfängt Controller-Daten der ESP32-Bluetooth-Empfänger per UDP und gibt sie als
+virtuelle Xbox-360-kompatible Gamepads (uinput) aus. Rumble der Spiele geht zurück
+an den ESP32, Spieler-LEDs werden gesetzt. Außerhalb von Spielen erzeugt der Daemon
+Navigations-Events für die Couch-Oberfläche (TV-App).
+
+Läuft als root (Zugriff auf /dev/uinput). Steuerung über Unix-Socket (JSON-Zeilen).
+Protokoll: siehe docs/PROTOKOLL.md
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import grp
+import json
+import logging
+import os
+import socket
+import struct
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+log = logging.getLogger("retrohub.inputd")
+
+try:
+    from evdev import AbsInfo, UInput, ecodes as e
+except ImportError:  # erlaubt Tests ohne evdev
+    UInput = None
+    e = None
+
+# ------------------------------------------------------------------ Protokoll
+MAGIC = b"RH"
+VERSION = 1
+T_HELLO, T_STATE, T_INFO, T_HEARTBEAT = 0x01, 0x02, 0x03, 0x04
+T_ACK, T_RUMBLE, T_PLAYER, T_CMD = 0x81, 0x82, 0x83, 0x84
+CMD_ALLOW_NEW, CMD_FORGET, CMD_DISCONNECT, CMD_REBOOT = 1, 3, 4, 5
+
+HELLO = struct.Struct("<2sBB6s3BBBB24s")       # 40 Bytes
+STATE = struct.Struct("<2sBBHBBBBHhhhhHH")     # 24 Bytes
+INFO = struct.Struct("<2sBBBBBBH6s32s")        # 48 Bytes
+HEARTBEAT = struct.Struct("<2sBB6sIbBBBI")     # 22 Bytes
+ACK = struct.Struct("<2sBBHBB")                # 8 Bytes
+RUMBLE = struct.Struct("<2sBBBBBBH")           # 10 Bytes
+PLAYER = struct.Struct("<2sBBBBBBB")           # 9 Bytes
+CMD = struct.Struct("<2sBBBB")                 # 6 Bytes
+
+# Bluepad32-Bitmasken
+DPAD_UP, DPAD_DOWN, DPAD_RIGHT, DPAD_LEFT = 1, 2, 4, 8
+B_A, B_B, B_X, B_Y, B_L1, B_R1, B_L2, B_R2, B_L3, B_R3 = (1 << i for i in range(10))
+M_SYSTEM, M_SELECT, M_START, M_CAPTURE = 1, 2, 4, 8
+
+PLAYER_COLORS = {1: (0, 64, 255), 2: (255, 32, 32), 3: (0, 200, 60), 4: (255, 64, 200)}
+FLAG_PAIRING, FLAG_LOCKED = 1, 2
+
+# Bluepad32 controller_type -> lesbarer Name (Auszug)
+CONTROLLER_TYPES = {
+    0: "Unbekannt", 1: "Generic", 3: "Xbox 360", 4: "Xbox One", 5: "PS3", 6: "PS4 (DualShock 4)",
+    7: "Wii", 8: "Apple", 9: "Android", 10: "Switch Pro", 11: "Switch Joy-Con L", 12: "Switch Joy-Con R",
+    13: "Switch Joy-Con Paar", 16: "PS5 (DualSense)", 31: "8BitDo", 37: "Xbox Series",
+}
+
+
+# ------------------------------------------------------------------ Virtuelle Pads
+class VirtualPad:
+    """Xbox-360-ähnliches uinput-Gerät (gleiche Tasten/Achsen wie der xpad-Treiber)."""
+
+    def __init__(self, index: int, on_rumble, dry_run: bool = False):
+        self.index = index            # 1..4
+        self.on_rumble = on_rumble    # callback(pad_index, weak, strong, ms)
+        self.effects: dict[int, tuple[int, int, int]] = {}
+        self.ui = None
+        self.state: dict = {}
+        if dry_run or UInput is None:
+            return
+        absinfo_stick = AbsInfo(value=0, min=-32768, max=32767, fuzz=16, flat=128, resolution=0)
+        absinfo_trig = AbsInfo(value=0, min=0, max=255, fuzz=0, flat=0, resolution=0)
+        absinfo_hat = AbsInfo(value=0, min=-1, max=1, fuzz=0, flat=0, resolution=0)
+        caps = {
+            e.EV_KEY: [e.BTN_A, e.BTN_B, e.BTN_X, e.BTN_Y, e.BTN_TL, e.BTN_TR, e.BTN_SELECT,
+                       e.BTN_START, e.BTN_MODE, e.BTN_THUMBL, e.BTN_THUMBR],
+            e.EV_ABS: [(e.ABS_X, absinfo_stick), (e.ABS_Y, absinfo_stick), (e.ABS_Z, absinfo_trig),
+                       (e.ABS_RX, absinfo_stick), (e.ABS_RY, absinfo_stick), (e.ABS_RZ, absinfo_trig),
+                       (e.ABS_HAT0X, absinfo_hat), (e.ABS_HAT0Y, absinfo_hat)],
+            e.EV_FF: [e.FF_RUMBLE],
+        }
+        self.ui = UInput(caps, name="RetroHub Pad", vendor=0x045E, product=0x028E, version=0x0110,
+                         bustype=e.BUS_USB, phys=f"retrohub/pad{index}", max_effects=16)
+        log.info("Virtuelles Gamepad %d: %s", index, self.ui.device.path if self.ui.device else "?")
+
+    @property
+    def fd(self):
+        return self.ui.fd if self.ui else None
+
+    def emit(self, st: dict) -> None:
+        """st: dict mit Bluepad32-Rohwerten (dpad, buttons, misc, lx, ly, rx, ry, brake, throttle)."""
+        self.state = st
+        if not self.ui:
+            return
+        b, m, d = st["buttons"], st["misc"], st["dpad"]
+        w = self.ui.write
+        for code, pressed in ((e.BTN_A, b & B_A), (e.BTN_B, b & B_B), (e.BTN_X, b & B_X), (e.BTN_Y, b & B_Y),
+                              (e.BTN_TL, b & B_L1), (e.BTN_TR, b & B_R1), (e.BTN_THUMBL, b & B_L3),
+                              (e.BTN_THUMBR, b & B_R3), (e.BTN_SELECT, m & M_SELECT),
+                              (e.BTN_START, m & M_START), (e.BTN_MODE, m & (M_SYSTEM | M_CAPTURE))):
+            w(e.EV_KEY, code, 1 if pressed else 0)
+        w(e.EV_ABS, e.ABS_X, _stick(st["lx"]))
+        w(e.EV_ABS, e.ABS_Y, _stick(st["ly"]))
+        w(e.EV_ABS, e.ABS_RX, _stick(st["rx"]))
+        w(e.EV_ABS, e.ABS_RY, _stick(st["ry"]))
+        lt = st["brake"] >> 2 if st["brake"] else (255 if b & B_L2 else 0)
+        rt = st["throttle"] >> 2 if st["throttle"] else (255 if b & B_R2 else 0)
+        w(e.EV_ABS, e.ABS_Z, min(255, lt))
+        w(e.EV_ABS, e.ABS_RZ, min(255, rt))
+        w(e.EV_ABS, e.ABS_HAT0X, (1 if d & DPAD_RIGHT else 0) - (1 if d & DPAD_LEFT else 0))
+        w(e.EV_ABS, e.ABS_HAT0Y, (1 if d & DPAD_DOWN else 0) - (1 if d & DPAD_UP else 0))
+        self.ui.syn()
+
+    def neutral(self) -> None:
+        self.emit(dict(dpad=0, buttons=0, misc=0, lx=0, ly=0, rx=0, ry=0, brake=0, throttle=0))
+
+    def handle_ff(self) -> None:
+        """Force-Feedback-Anfragen des Spiels verarbeiten (Upload/Erase/Play)."""
+        if not self.ui:
+            return
+        try:
+            events = list(self.ui.read())
+        except BlockingIOError:
+            return
+        for ev in events:
+            if ev.type == e.EV_UINPUT:
+                if ev.code == e.UI_FF_UPLOAD:
+                    up = self.ui.begin_upload(ev.value)
+                    up.retval = 0
+                    eff = up.effect
+                    if eff.type == e.FF_RUMBLE:
+                        r = eff.u.ff_rumble_effect
+                        self.effects[eff.id] = (r.weak_magnitude >> 8, r.strong_magnitude >> 8,
+                                                eff.ff_replay.length or 500)
+                    self.ui.end_upload(up)
+                elif ev.code == e.UI_FF_ERASE:
+                    er = self.ui.begin_erase(ev.value)
+                    er.retval = 0
+                    self.effects.pop(er.effect_id, None)
+                    self.ui.end_erase(er)
+            elif ev.type == e.EV_FF and ev.code in self.effects:
+                weak, strong, ms = self.effects[ev.code]
+                if ev.value:
+                    self.on_rumble(self.index, weak, strong, min(ms, 5000))
+                else:
+                    self.on_rumble(self.index, 0, 0, 0)
+
+    def close(self) -> None:
+        if self.ui:
+            self.ui.close()
+
+
+def _stick(v: int) -> int:
+    return max(-32768, min(32767, int(v) * 64))
+
+
+# ------------------------------------------------------------------ Geräte-Modell
+@dataclass
+class Controller:
+    esp: "Esp32"
+    idx: int
+    connected: bool = False
+    model: str = ""
+    ctype: int = 0
+    bt_addr: str = ""
+    battery: int = 0
+    pad: int | None = None
+    last_state: dict = field(default_factory=dict)
+    last_seq: int = -1
+    # Navigation
+    held: dict = field(default_factory=dict)
+
+    @property
+    def key(self) -> str:
+        return f"{self.esp.id}#{self.idx}"
+
+
+@dataclass
+class Esp32:
+    id: str
+    addr: tuple
+    name: str = "ESP32"
+    fw: str = "?"
+    link: str = "?"
+    rssi: int = 0
+    flags: int = 0
+    max_ctrl: int = 4
+    uptime: int = 0
+    free_heap: int = 0
+    last_seen: float = 0.0
+    online: bool = True
+    controllers: dict[int, Controller] = field(default_factory=dict)
+
+    def ctrl(self, idx: int) -> Controller:
+        if idx not in self.controllers:
+            self.controllers[idx] = Controller(self, idx)
+        return self.controllers[idx]
+
+
+def mac_str(raw: bytes) -> str:
+    return ":".join(f"{b:02x}" for b in raw)
+
+
+def cstr(raw: bytes) -> str:
+    return raw.split(b"\0", 1)[0].decode("utf-8", errors="replace")
+
+
+# ------------------------------------------------------------------ Daemon
+NAV_DIRS = (("up", DPAD_UP), ("down", DPAD_DOWN), ("left", DPAD_LEFT), ("right", DPAD_RIGHT))
+NAV_BUTTONS = (("a", "buttons", B_A), ("b", "buttons", B_B), ("x", "buttons", B_X), ("y", "buttons", B_Y),
+               ("l1", "buttons", B_L1), ("r1", "buttons", B_R1), ("start", "misc", M_START),
+               ("select", "misc", M_SELECT), ("home", "misc", M_SYSTEM))
+NAV_DELAY, NAV_REPEAT = 0.40, 0.11
+
+
+class Daemon(asyncio.DatagramProtocol):
+    def __init__(self, port: int, n_pads: int, sock_path: Path, sock_group: str, dry_run: bool):
+        self.port = port
+        self.sock_path = sock_path
+        self.sock_group = sock_group
+        self.transport: asyncio.DatagramTransport | None = None
+        self.esps: dict[str, Esp32] = {}
+        self.pads = [VirtualPad(i + 1, self.send_rumble, dry_run) for i in range(n_pads)]
+        self.clients: set[asyncio.StreamWriter] = set()
+        self.cfg = {"allow_new": True, "nav": True, "deadzone": 0.12, "fixed_slots": {}}
+        self._status_dirty = True
+
+    # ---------- UDP ----------
+    def connection_made(self, transport) -> None:
+        self.transport = transport
+
+    def datagram_received(self, data: bytes, addr) -> None:
+        if len(data) < 4 or data[:2] != MAGIC or data[2] != VERSION:
+            return
+        kind = data[3]
+        try:
+            if kind == T_STATE and len(data) >= STATE.size:
+                self._on_state(data, addr)
+            elif kind == T_HELLO and len(data) >= HELLO.size:
+                self._on_hello(data, addr)
+            elif kind == T_INFO and len(data) >= INFO.size:
+                self._on_info(data, addr)
+            elif kind == T_HEARTBEAT and len(data) >= HEARTBEAT.size:
+                self._on_heartbeat(data, addr)
+        except struct.error as exc:
+            log.debug("Defektes Paket von %s: %s", addr, exc)
+
+    def _esp_for(self, addr, esp_id: str | None = None) -> Esp32 | None:
+        if esp_id:
+            esp = self.esps.get(esp_id)
+            if not esp:
+                esp = self.esps[esp_id] = Esp32(esp_id, addr)
+                log.info("Neuer ESP32 %s von %s", esp_id, addr[0])
+                self._status_dirty = True
+            if esp.addr != addr or not esp.online:
+                esp.addr, esp.online = addr, True
+                self._status_dirty = True
+            esp.last_seen = time.monotonic()
+            return esp
+        for esp in self.esps.values():
+            if esp.addr == addr:
+                esp.last_seen = time.monotonic()
+                return esp
+        return None
+
+    def _ack(self, addr) -> None:
+        self.transport.sendto(ACK.pack(MAGIC, VERSION, T_ACK, self.port, 0, 0), addr)
+
+    def _on_hello(self, data: bytes, addr) -> None:
+        _, _, _, mac, fa, fb, fc, link, max_ctrl, flags, name = HELLO.unpack_from(data)
+        esp = self._esp_for(addr, mac_str(mac))
+        esp.fw, esp.link, esp.max_ctrl, esp.flags = f"{fa}.{fb}.{fc}", "Ethernet" if link == 0 else "WLAN", max_ctrl, flags
+        esp.name = cstr(name) or "ESP32"
+        for c in esp.controllers.values():
+            c.last_seq = -1  # ESP32 hat (neu) angemeldet – Zähler beginnt von vorn
+        self._ack(addr)
+        self._send_cmd(esp, CMD_ALLOW_NEW, 1 if self.cfg["allow_new"] else 0)
+        for c in esp.controllers.values():
+            if c.connected and c.pad:
+                self._send_player(c)
+        self._status_dirty = True
+
+    def _on_heartbeat(self, data: bytes, addr) -> None:
+        _, _, _, mac, uptime, rssi, link, flags, n_conn, heap = HEARTBEAT.unpack_from(data)
+        esp = self._esp_for(addr, mac_str(mac))
+        if (esp.flags, esp.rssi // 5) != (flags, rssi // 5):
+            self._status_dirty = True
+        esp.uptime, esp.rssi, esp.flags, esp.free_heap = uptime, rssi, flags, heap
+        esp.link = "Ethernet" if link == 0 else "WLAN"
+        self._ack(addr)
+
+    def _on_info(self, data: bytes, addr) -> None:
+        esp = self._esp_for(addr)
+        if not esp:
+            return
+        _, _, _, idx, connected, battery, _r, ctype, bt, model = INFO.unpack_from(data)
+        c = esp.ctrl(idx)
+        was = c.connected
+        c.connected, c.battery, c.ctype = bool(connected), battery, ctype
+        c.bt_addr, c.model = mac_str(bt), cstr(model) or CONTROLLER_TYPES.get(ctype, f"Typ {ctype}")
+        if c.connected and not was:
+            self._assign(c)
+            log.info("Controller verbunden: %s (%s) -> Spieler %s", c.model, c.bt_addr, c.pad)
+        elif not c.connected and was:
+            log.info("Controller getrennt: %s (Spieler %s)", c.model, c.pad)
+            self._release(c)
+        self._status_dirty = True
+
+    def _on_state(self, data: bytes, addr) -> None:
+        esp = self._esp_for(addr)
+        if not esp:
+            return
+        _, _, _, seq, idx, flags, dpad, misc, buttons, lx, ly, rx, ry, brake, throttle = STATE.unpack_from(data)
+        c = esp.ctrl(idx)
+        if not flags & 1:
+            if c.connected:
+                c.connected = False
+                self._release(c)
+                self._status_dirty = True
+            return
+        # Duplikate und leicht verspätete Pakete verwerfen (seq läuft über 16 Bit um).
+        # Ein großer Sprung zurück heißt: ESP32 neu gestartet -> akzeptieren.
+        if c.last_seq >= 0:
+            back = (c.last_seq - seq) & 0xFFFF
+            if back < 64:
+                return
+        c.last_seq = seq
+        if not c.connected:
+            c.connected = True
+            self._assign(c)
+            self._status_dirty = True
+        st = dict(dpad=dpad, buttons=buttons, misc=misc, lx=lx, ly=ly, rx=rx, ry=ry, brake=brake, throttle=throttle)
+        st = self._deadzone(st)
+        if c.pad:
+            self.pads[c.pad - 1].emit(st)
+        if self.cfg["nav"]:
+            self._nav_update(c, st)
+        c.last_state = st
+
+    def _deadzone(self, st: dict) -> dict:
+        dz = int(512 * float(self.cfg.get("deadzone", 0.12)))
+        for a, b in (("lx", "ly"), ("rx", "ry")):
+            if abs(st[a]) < dz and abs(st[b]) < dz:
+                st[a] = st[b] = 0
+        return st
+
+    # ---------- Slots ----------
+    def _assign(self, c: Controller) -> None:
+        if c.pad:
+            return
+        used = {x.pad for esp in self.esps.values() for x in esp.controllers.values() if x.pad}
+        wanted = self.cfg.get("fixed_slots", {}).get(c.bt_addr)
+        free = [i for i in range(1, len(self.pads) + 1) if i not in used]
+        if wanted and int(wanted) in free:
+            c.pad = int(wanted)
+        elif free:
+            # feste Slots anderer Controller möglichst freihalten
+            reserved = {int(v) for k, v in self.cfg.get("fixed_slots", {}).items() if k != c.bt_addr}
+            pref = [i for i in free if i not in reserved] or free
+            c.pad = pref[0]
+        else:
+            c.pad = None
+            log.warning("Kein freier Spieler-Slot für %s", c.bt_addr)
+            return
+        self._send_player(c)
+
+    def _release(self, c: Controller) -> None:
+        if c.pad:
+            self.pads[c.pad - 1].neutral()
+        c.pad = None
+        c.held.clear()
+        c.last_seq = -1
+
+    # ---------- Senden ----------
+    def _send_cmd(self, esp: Esp32, cmd: int, arg: int = 0) -> None:
+        if self.transport and esp.online:
+            self.transport.sendto(CMD.pack(MAGIC, VERSION, T_CMD, cmd, arg), esp.addr)
+
+    def _send_player(self, c: Controller) -> None:
+        if not self.transport or not c.esp.online:
+            return
+        r, g, b = PLAYER_COLORS.get(c.pad or 0, (0, 0, 0))
+        self.transport.sendto(PLAYER.pack(MAGIC, VERSION, T_PLAYER, c.idx, c.pad or 0, r, g, b), c.esp.addr)
+
+    def send_rumble(self, pad: int, weak: int, strong: int, ms: int) -> None:
+        for esp in self.esps.values():
+            for c in esp.controllers.values():
+                if c.pad == pad and c.connected and esp.online and self.transport:
+                    self.transport.sendto(RUMBLE.pack(MAGIC, VERSION, T_RUMBLE, c.idx, weak, strong, 0, ms), esp.addr)
+
+    # ---------- Navigation für die Couch-Oberfläche ----------
+    def _nav_emit(self, action: str, c: Controller) -> None:
+        self._broadcast({"type": "nav", "action": action, "pad": c.pad})
+
+    def _nav_update(self, c: Controller, st: dict) -> None:
+        now = time.monotonic()
+        d = st["dpad"]
+        # linker Stick als Steuerkreuz
+        if st["ly"] < -256:
+            d |= DPAD_UP
+        if st["ly"] > 256:
+            d |= DPAD_DOWN
+        if st["lx"] < -256:
+            d |= DPAD_LEFT
+        if st["lx"] > 256:
+            d |= DPAD_RIGHT
+        for name, bit in NAV_DIRS:
+            if d & bit:
+                if name not in c.held:
+                    c.held[name] = now + NAV_DELAY
+                    self._nav_emit(name, c)
+            else:
+                c.held.pop(name, None)
+        prev = c.last_state or {}
+        for name, field_, bit in NAV_BUTTONS:
+            if st[field_] & bit and not prev.get(field_, 0) & bit:
+                self._nav_emit(name, c)
+
+    async def nav_repeat_loop(self) -> None:
+        while True:
+            await asyncio.sleep(0.03)
+            if not self.cfg["nav"]:
+                continue
+            now = time.monotonic()
+            for esp in self.esps.values():
+                for c in esp.controllers.values():
+                    for name, due in list(c.held.items()):
+                        if now >= due:
+                            c.held[name] = now + NAV_REPEAT
+                            self._nav_emit(name, c)
+
+    # ---------- Wartung ----------
+    async def housekeeping_loop(self) -> None:
+        while True:
+            await asyncio.sleep(1)
+            now = time.monotonic()
+            for esp in self.esps.values():
+                if esp.online and now - esp.last_seen > 5:
+                    log.warning("ESP32 %s antwortet nicht mehr", esp.id)
+                    esp.online = False
+                    for c in esp.controllers.values():
+                        if c.connected:
+                            c.connected = False
+                            self._release(c)
+                    self._status_dirty = True
+            if self._status_dirty:
+                self._status_dirty = False
+                self._broadcast(self.status())
+
+    def status(self) -> dict:
+        esps = []
+        for esp in self.esps.values():
+            esps.append({
+                "id": esp.id, "name": esp.name, "ip": esp.addr[0], "fw": esp.fw, "link": esp.link, "rssi": esp.rssi,
+                "online": esp.online, "uptime": esp.uptime, "free_heap": esp.free_heap,
+                "allow_new": not bool(esp.flags & FLAG_LOCKED),
+                "controllers": [{"index": c.idx, "connected": c.connected, "model": c.model, "bt_addr": c.bt_addr,
+                                 "battery": c.battery, "pad": c.pad} for c in esp.controllers.values() if c.connected],
+            })
+        pads = [{"pad": p.index, "active": p.ui is not None,
+                 "owner": next((f"{c.model} ({c.bt_addr})" for esp in self.esps.values()
+                                for c in esp.controllers.values() if c.pad == p.index), None)}
+                for p in self.pads]
+        return {"type": "status", "esp32": esps, "pads": pads}
+
+    # ---------- Steuer-Socket ----------
+    def _broadcast(self, msg: dict) -> None:
+        line = (json.dumps(msg) + "\n").encode()
+        for w in list(self.clients):
+            try:
+                w.write(line)
+            except (ConnectionError, RuntimeError):
+                self.clients.discard(w)
+
+    async def _client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self.clients.add(writer)
+        writer.write((json.dumps(self.status()) + "\n").encode())
+        try:
+            while line := await reader.readline():
+                try:
+                    self._command(json.loads(line))
+                except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                    log.warning("Ungültiger Befehl: %s", exc)
+        except ConnectionError:
+            pass
+        finally:
+            self.clients.discard(writer)
+            writer.close()
+
+    def _command(self, msg: dict) -> None:
+        cmd = msg.get("cmd")
+        if cmd == "config":
+            old_allow = self.cfg["allow_new"]
+            for k in ("allow_new", "nav", "deadzone", "fixed_slots"):
+                if k in msg:
+                    self.cfg[k] = msg[k]
+            if not self.cfg["nav"]:
+                for esp in self.esps.values():
+                    for c in esp.controllers.values():
+                        c.held.clear()
+            if old_allow != self.cfg["allow_new"]:
+                for esp in self.esps.values():
+                    self._send_cmd(esp, CMD_ALLOW_NEW, 1 if self.cfg["allow_new"] else 0)
+        elif cmd == "esp32":
+            esp = self.esps.get(msg["id"])
+            if not esp:
+                return
+            action = msg["action"]
+            if action in ("allow_new", "deny_new"):
+                self._send_cmd(esp, CMD_ALLOW_NEW, 1 if action == "allow_new" else 0)
+            elif action == "forget":
+                self._send_cmd(esp, CMD_FORGET)
+            elif action == "reboot":
+                self._send_cmd(esp, CMD_REBOOT)
+            elif action == "disconnect" and msg.get("index") is not None:
+                self._send_cmd(esp, CMD_DISCONNECT, int(msg["index"]))
+        elif cmd == "rumble_test":
+            self.send_rumble(int(msg["pad"]), 160, 255, 400)
+
+    # ---------- Start ----------
+    async def run(self) -> None:
+        loop = asyncio.get_running_loop()
+        await loop.create_datagram_endpoint(lambda: self, local_addr=("0.0.0.0", self.port),
+                                            family=socket.AF_INET, allow_broadcast=True)
+        for pad in self.pads:
+            if pad.fd is not None:
+                loop.add_reader(pad.fd, pad.handle_ff)
+            pad.neutral()
+        self.sock_path.parent.mkdir(parents=True, exist_ok=True)
+        if self.sock_path.exists():
+            self.sock_path.unlink()
+        server = await asyncio.start_unix_server(self._client, path=str(self.sock_path))
+        try:
+            gid = grp.getgrnam(self.sock_group).gr_gid
+            os.chown(self.sock_path, -1, gid)
+            os.chmod(self.sock_path, 0o660)
+        except (KeyError, PermissionError):
+            os.chmod(self.sock_path, 0o666)
+        log.info("Lausche auf UDP %d, %d virtuelle Gamepads, Steuer-Socket %s", self.port, len(self.pads), self.sock_path)
+        async with server:
+            await asyncio.gather(self.nav_repeat_loop(), self.housekeeping_loop())
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="RetroHub Input-Daemon")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("RETROHUB_UDP_PORT", 48200)))
+    ap.add_argument("--pads", type=int, default=int(os.environ.get("RETROHUB_PADS", 4)))
+    ap.add_argument("--socket", default=os.environ.get("RETROHUB_INPUTD_SOCKET", "/run/retrohub/inputd.sock"))
+    ap.add_argument("--group", default="retrohub")
+    ap.add_argument("--dry-run", action="store_true", help="ohne uinput (zum Testen)")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if UInput is None and not args.dry_run:
+        raise SystemExit("python3-evdev fehlt (apt install python3-evdev)")
+    daemon = Daemon(args.port, max(0, min(8, args.pads)), Path(args.socket), args.group, args.dry_run)
+    asyncio.run(daemon.run())
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,19 @@
+# RetroHub – Sway ohne Monitor (headless). Wird von retrohub-sway.service gestartet.
+xwayland disable
+output * bg #000000 solid_color
+include /var/lib/retrohub/sway-output.conf
+
+default_border none
+default_floating_border none
+focus_follows_mouse no
+focus_on_window_activation focus
+seat * hide_cursor 1500
+
+# Launcher (Chromium-Kiosk) und Spiele immer bildschirmfüllend
+for_window [app_id="^chromium"] fullscreen enable
+for_window [app_id="(?i)retroarch"] fullscreen enable, focus
+for_window [class="(?i)retroarch"] fullscreen enable, focus
+
+# Umgebung für RetroHub/Sunshine bereitstellen
+exec_always sh -c 'printf "WAYLAND_DISPLAY=%s\nSWAYSOCK=%s\n" "$WAYLAND_DISPLAY" "$SWAYSOCK" > "$XDG_RUNTIME_DIR/retrohub-wayland.env.tmp" && mv "$XDG_RUNTIME_DIR/retrohub-wayland.env.tmp" "$XDG_RUNTIME_DIR/retrohub-wayland.env"'
+exec_always systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK

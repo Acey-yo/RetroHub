@@ -1,0 +1,502 @@
+/* RetroHub Einstellungen (Admin-Oberfläche) */
+(() => {
+  "use strict";
+
+  const main = document.getElementById("main");
+  const live = document.getElementById("live");
+  const S = { settings: null, systems: [], controllers: { online: false, esp32: [], pads: [] }, session: null, info: null };
+  let token = localStorage.getItem("retrohub-token") || "";
+
+  // ------------------------------------------------------------ Hilfen
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  async function api(path, opts = {}) {
+    const headers = { ...(opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...(token ? { "X-RetroHub-Token": token } : {}) };
+    const res = await fetch(path, { ...opts, headers });
+    if (res.status === 401) {
+      await askToken();
+      return api(path, opts);
+    }
+    if (!res.ok) {
+      let msg = `Fehler ${res.status}`;
+      try { msg = (await res.json()).detail || msg; } catch (_) { /* egal */ }
+      throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+    }
+    return res.json();
+  }
+  const post = (p, body) => api(p, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+  function askToken() {
+    return new Promise((resolve) => {
+      const dlg = document.getElementById("tokenDialog");
+      const input = document.getElementById("tokenInput");
+      input.value = "";
+      dlg.showModal();
+      dlg.addEventListener("close", () => {
+        token = input.value.trim();
+        localStorage.setItem("retrohub-token", token);
+        resolve();
+      }, { once: true });
+    });
+  }
+
+  let toastTimer;
+  function toast(text, error = false) {
+    const t = document.getElementById("toast");
+    t.textContent = text;
+    t.classList.toggle("error", error);
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, error ? 7000 : 3500);
+  }
+
+  async function run(btn, fn, okText) {
+    if (btn) btn.disabled = true;
+    try {
+      const r = await fn();
+      if (okText) toast(typeof okText === "function" ? okText(r) : okText);
+      return r;
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  const get = (obj, path) => path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj);
+  function setPath(obj, path, val) {
+    const ks = path.split(".");
+    let o = obj;
+    ks.slice(0, -1).forEach((k) => { o = o[k] = o[k] || {}; });
+    o[ks[ks.length - 1]] = val;
+  }
+
+  // Formularfelder, die direkt an Einstellungs-Pfade gebunden sind
+  const F = {
+    text: (path, label, help = "", attrs = "") =>
+      `<label class="field"><span>${label}</span><input data-path="${path}" value="${esc(get(S.settings, path))}" ${attrs}>${help ? `<small>${help}</small>` : ""}</label>`,
+    number: (path, label, help = "", attrs = "") =>
+      `<label class="field"><span>${label}</span><input type="number" data-path="${path}" data-type="number" value="${esc(get(S.settings, path))}" ${attrs}>${help ? `<small>${help}</small>` : ""}</label>`,
+    select: (path, label, options, help = "") => {
+      const cur = String(get(S.settings, path));
+      const typ = options.every(([v]) => typeof v === "number") ? ' data-type="number"' : "";
+      return `<label class="field"><span>${label}</span><select data-path="${path}"${typ}>${options.map(([v, l]) =>
+        `<option value="${esc(v)}" ${String(v) === cur ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>${help ? `<small>${help}</small>` : ""}</label>`;
+    },
+    check: (path, label, help = "") =>
+      `<label class="check"><input type="checkbox" data-path="${path}" data-type="bool" ${get(S.settings, path) ? "checked" : ""}><span><b>${label}</b>${help ? `<small>${help}</small>` : ""}</span></label>`,
+  };
+
+  function collect(root) {
+    const patch = {};
+    root.querySelectorAll("[data-path]").forEach((inp) => {
+      let v = inp.value;
+      if (inp.dataset.type === "bool") v = inp.checked;
+      else if (inp.dataset.type === "number") v = Number(v);
+      setPath(patch, inp.dataset.path, v);
+    });
+    return patch;
+  }
+
+  async function saveSettings(patch, btn) {
+    const res = await run(btn, () => api("/api/settings", { method: "PUT", body: JSON.stringify(patch) }));
+    if (res) {
+      S.settings = res.settings;
+      const sun = res.sunshine || {};
+      toast(sun.restart_pending ? "Gespeichert. Sunshine übernimmt die Änderung nach dem laufenden Stream."
+        : sun.changed ? "Gespeichert, Sunshine wird neu gestartet." : "Gespeichert.");
+    }
+    return res;
+  }
+
+  function formSection(title, lead, inner, onSave) {
+    const id = "f" + Math.random().toString(36).slice(2, 8);
+    setTimeout(() => {
+      const form = document.getElementById(id);
+      if (!form) return;
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const patch = collect(form);
+        (onSave || saveSettings)(patch, form.querySelector("button[type=submit]"));
+      });
+    });
+    return `<section class="section"><h2>${title}</h2>${lead ? `<p class="lead">${lead}</p>` : ""}
+      <form class="panel form" id="${id}">${inner}<div class="actions"><button class="btn primary" type="submit">Speichern</button></div></form></section>`;
+  }
+
+  function fmtUptime(s) {
+    if (!s) return "–";
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return d ? `${d} T ${h} Std` : h ? `${h} Std ${m} Min` : `${m} Min`;
+  }
+
+  // ------------------------------------------------------------ Kopfzeile
+  function renderLive() {
+    const s = S.session;
+    if (!s) { live.textContent = ""; return; }
+    if (s.state === "playing" && s.game) live.innerHTML = `Läuft: <strong>${esc(s.game.title)}</strong>`;
+    else if (s.stream_active) live.innerHTML = `<strong>Stream aktiv</strong> – Launcher`;
+    else live.textContent = "Kein Stream";
+  }
+
+  // ------------------------------------------------------------ Übersicht
+  async function viewOverview() {
+    main.innerHTML = `<div id="nowBox"></div>
+      <section class="section"><h2>Zustand</h2><p class="lead">Alles grün? Dann kannst du in Moonlight auf dem Fernseher loslegen.</p>
+      <div class="panel" id="diag"><div class="empty-note">Prüfe …</div></div></section>
+      <section class="section"><h2>Schnellzugriff</h2>
+        <div class="actions">
+          <button class="btn primary" id="qScan">Bibliothek scannen</button>
+          <button class="btn" id="qCovers">Fehlende Cover laden</button>
+          <a class="btn" href="#stream">Fernseher koppeln</a>
+          <a class="btn" href="/couch/?mode=browser" target="_blank" rel="noopener">Couch-Ansicht öffnen</a>
+        </div></section>`;
+    renderNow();
+    document.getElementById("qScan").onclick = (e) => run(e.target, () => post("/api/library/scan"),
+      (r) => `Scan fertig: ${r.total} Spiele (${r.added} neu, ${r.removed} entfernt).`);
+    document.getElementById("qCovers").onclick = (e) => run(e.target, () => post("/api/library/covers"), "Cover werden im Hintergrund geladen.");
+    const diag = await run(null, () => api("/api/diagnostics"));
+    const box = document.getElementById("diag");
+    if (diag && box) {
+      box.innerHTML = diag.map((c) => `<div class="row"><span class="dot ${c.ok ? "ok" : "bad"}"></span>
+        <div class="grow"><div class="title">${esc(c.name)}</div><div class="sub">${esc(c.detail)}</div></div></div>`).join("");
+    }
+  }
+
+  function renderNow() {
+    const box = document.getElementById("nowBox");
+    if (!box) return;
+    const s = S.session;
+    if (!s || (!s.stream_active && s.state !== "playing")) { box.innerHTML = ""; return; }
+    if (s.state === "playing" && s.game) {
+      box.innerHTML = `<div class="now"><img src="/api/games/${s.game.id}/cover" alt="" onerror="this.style.visibility='hidden'">
+        <div class="grow"><div class="sub">Läuft gerade</div><div class="title">${esc(s.game.title)}</div></div>
+        <button class="btn danger" id="stopGame">Spiel beenden</button></div>`;
+      document.getElementById("stopGame").onclick = (e) => run(e.target, () => post("/api/session/stop-game"), "Spiel wird beendet.");
+    } else {
+      box.innerHTML = `<div class="now"><div class="grow"><div class="sub">Stream aktiv</div><div class="title">Launcher wird angezeigt</div></div>
+        <button class="btn danger" id="stopStream">Stream beenden</button></div>`;
+      document.getElementById("stopStream").onclick = (e) => run(e.target, () => post("/api/stream/stop"), "Stream wird beendet.");
+    }
+  }
+
+  // ------------------------------------------------------------ Bibliothek
+  async function viewLibrary() {
+    const [systems, status, bios] = await Promise.all([api("/api/systems?all=true"), api("/api/library/status"), api("/api/bios")]);
+    S.systems = systems;
+    main.innerHTML = `
+      <section class="section"><h2>Bibliothek</h2>
+        <p class="lead">${status.games} Spiele in <code>${esc(status.roms_path)}</code>. Ordnernamen wie bei ES-DE/EmuDeck (n64, snes, psx, genesis …).</p>
+        <div class="actions">
+          <button class="btn primary" id="scan">Jetzt scannen</button>
+          <button class="btn" id="covers">Fehlende Cover laden</button>
+        </div>
+        <div id="coverProgress"></div>
+      </section>
+      <section class="section"><h2>Konsolen</h2>
+        <p class="lead">Konsolen ohne Spiele werden auf dem Fernseher ausgeblendet. Der Core ist der Emulator, den RetroArch verwendet.</p>
+        <div class="panel">${systems.map((s) => `
+          <div class="row wrap">
+            <span class="swatch" style="background:linear-gradient(${s.colors[0]},${s.colors[1]})"></span>
+            <div class="grow"><div class="title">${esc(s.name)}</div>
+              <div class="sub">${s.games} Spiele${s.folder.length ? `, ${esc(s.folder.join(", "))}` : ""}</div></div>
+            <div class="row-actions"><select data-core="${s.id}" aria-label="Core für ${esc(s.name)}" style="width:auto;max-width:14rem">
+              ${s.cores.map((c) => `<option value="${c.id}" ${c.id === s.core ? "selected" : ""}>${esc(c.name)}${c.note ? ` – ${esc(c.note)}` : ""}</option>`).join("")}
+            </select>
+            <label class="check" style="margin:0"><input type="checkbox" data-enabled="${s.id}" ${s.enabled ? "checked" : ""}><span>an</span></label></div>
+          </div>`).join("")}</div>
+      </section>
+      <section class="section"><h2>ROMs hochladen</h2>
+        <p class="lead">Für einzelne Spiele. Große Sammlungen kopierst du besser direkt in den ROM-Ordner (z. B. per SMB vom NAS).</p>
+        <div class="panel form">
+          <label class="field"><span>Konsole</span><select id="upSystem">${systems.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label>
+          <label class="field"><span>Datei</span><input type="file" id="upFile"></label>
+          <div class="progress" hidden id="upProg"><i></i></div>
+          <div class="actions"><button class="btn primary" id="upBtn">Hochladen</button></div>
+        </div>
+      </section>
+      <section class="section"><h2>Cover ersetzen</h2>
+        <div class="panel form">
+          <label class="field"><span>Spiel suchen</span><input id="gq" placeholder="z. B. Zelda"></label>
+          <div id="gres"></div>
+        </div>
+      </section>
+      <section class="section"><h2>BIOS-Dateien</h2>
+        <p class="lead">Gehören in <code>${esc(S.settings.paths.bios)}</code>. Du musst sie selbst von deiner eigenen Konsole sichern.</p>
+        <div class="panel">${bios.map((b) => `<div class="row"><span class="dot ${b.present ? "ok" : b.required ? "bad" : "warn"}"></span>
+          <div class="grow"><div class="title">${esc(b.file)}</div><div class="sub">${esc(b.system_name)} – ${esc(b.note)}${b.present ? "" : " (fehlt)"}</div></div></div>`).join("")}</div>
+      </section>`;
+
+    document.getElementById("scan").onclick = (e) => run(e.target, () => post("/api/library/scan"),
+      (r) => { viewLibrary(); return `Scan fertig: ${r.total} Spiele (${r.added} neu, ${r.removed} entfernt).`; });
+    document.getElementById("covers").onclick = (e) => run(e.target, async () => { await post("/api/library/covers"); pollCovers(); }, "Cover werden geladen …");
+    main.querySelectorAll("[data-core]").forEach((sel) => sel.onchange = () =>
+      saveSettings({ systems: { [sel.dataset.core]: { core: sel.value } } }));
+    main.querySelectorAll("[data-enabled]").forEach((cb) => cb.onchange = () =>
+      saveSettings({ systems: { [cb.dataset.enabled]: { enabled: cb.checked } } }));
+    document.getElementById("upBtn").onclick = uploadRom;
+    let t;
+    document.getElementById("gq").oninput = (e) => { clearTimeout(t); t = setTimeout(() => searchGames(e.target.value), 300); };
+    if (status.covers.running) pollCovers();
+  }
+
+  async function pollCovers() {
+    const box = document.getElementById("coverProgress");
+    if (!box) return;
+    const st = await api("/api/library/status").catch(() => null);
+    if (!st) return;
+    const c = st.covers;
+    const pct = c.total ? Math.round((c.done / c.total) * 100) : 100;
+    box.innerHTML = `<p class="lead" style="margin-top:.8rem">Cover: ${c.done}/${c.total} geprüft, ${c.found} gefunden</p><div class="progress"><i style="width:${pct}%"></i></div>`;
+    if (c.running) setTimeout(pollCovers, 1200);
+  }
+
+  function uploadRom() {
+    const file = document.getElementById("upFile").files[0];
+    const system = document.getElementById("upSystem").value;
+    if (!file) { toast("Bitte eine Datei auswählen.", true); return; }
+    const prog = document.getElementById("upProg");
+    const bar = prog.querySelector("i");
+    prog.hidden = false;
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/library/upload?system=${encodeURIComponent(system)}`);
+    if (token) xhr.setRequestHeader("X-RetroHub-Token", token);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = `${(e.loaded / e.total) * 100}%`; };
+    xhr.onload = () => {
+      prog.hidden = true;
+      if (xhr.status === 200) { toast(`„${file.name}“ hochgeladen.`); viewLibrary(); }
+      else { try { toast(JSON.parse(xhr.responseText).detail, true); } catch (_) { toast(`Fehler ${xhr.status}`, true); } }
+    };
+    xhr.onerror = () => { prog.hidden = true; toast("Upload abgebrochen.", true); };
+    const fd = new FormData();
+    fd.append("file", file);
+    xhr.send(fd);
+  }
+
+  async function searchGames(q) {
+    const box = document.getElementById("gres");
+    if (!q || q.length < 2) { box.innerHTML = ""; return; }
+    const games = await api(`/api/games?q=${encodeURIComponent(q)}`);
+    box.innerHTML = games.slice(0, 20).map((g) => `<div class="row">
+        <img src="/api/games/${g.id}/cover?t=${Date.now()}" alt="" style="width:2.6rem;height:3.4rem;object-fit:cover;border-radius:3px;background:#e3e5ea" onerror="this.style.visibility='hidden'">
+        <div class="grow"><div class="title">${esc(g.title)}</div><div class="sub">${esc(g.system)}, ${esc(g.rel)}</div></div>
+        <label class="btn small">Cover wählen<input type="file" accept="image/*" data-cover="${g.id}" hidden></label></div>`).join("")
+      || `<div class="empty-note">Nichts gefunden.</div>`;
+    box.querySelectorAll("[data-cover]").forEach((inp) => inp.onchange = async () => {
+      const fd = new FormData();
+      fd.append("file", inp.files[0]);
+      await run(null, () => api(`/api/games/${inp.dataset.cover}/cover`, { method: "POST", body: fd }), "Cover gespeichert.");
+      searchGames(q);
+    });
+  }
+
+  // ------------------------------------------------------------ Controller
+  function viewControllers() {
+    const c = S.controllers;
+    const fixed = S.settings.input.fixed_slots || {};
+    const pads = c.pads || [];
+    const espHtml = (c.esp32 || []).map((e) => `
+      <div class="panel">
+        <div class="row"><span class="dot ${e.online ? "ok" : "bad"}"></span>
+          <div class="grow"><div class="title">${esc(e.name)}</div>
+          <div class="sub">${esc(e.ip)}, ${esc(e.link)}${e.link === "WLAN" ? ` (${e.rssi} dBm)` : ""}, Firmware ${esc(e.fw)}, läuft seit ${fmtUptime(e.uptime)}</div></div></div>
+        ${(e.controllers || []).map((ct) => `<div class="row wrap">
+          <span class="dot ok"></span>
+          <div class="grow"><div class="title">${esc(ct.model)}${ct.pad ? ` – Spieler ${ct.pad}` : ""}</div>
+            <div class="sub">${esc(ct.bt_addr)}${ct.battery ? `, Akku ${Math.round(ct.battery / 2.55)} %` : ""}</div></div>
+          <div class="row-actions"><select data-fix="${esc(ct.bt_addr)}" aria-label="Fester Spieler" style="width:auto">
+            <option value="">Spieler automatisch</option>
+            ${[1, 2, 3, 4].map((n) => `<option value="${n}" ${String(fixed[ct.bt_addr]) === String(n) ? "selected" : ""}>Immer Spieler ${n}</option>`).join("")}
+          </select>
+          <button class="btn small" data-disc="${esc(e.id)}" data-idx="${ct.index}">Trennen</button></div></div>`).join("")
+          || `<div class="row"><div class="grow sub">Kein Controller verbunden.</div></div>`}
+        <div class="row wrap">
+          <button class="btn small" data-esp="${esc(e.id)}" data-act="${e.allow_new ? "deny_new" : "allow_new"}">${e.allow_new ? "Neue Controller sperren" : "Neue Controller erlauben"}</button>
+          <button class="btn small" data-esp="${esc(e.id)}" data-act="reboot">Neu starten</button>
+          <button class="btn small danger" data-esp="${esc(e.id)}" data-act="forget">Alle Kopplungen löschen</button>
+        </div>
+      </div>`).join("");
+
+    main.innerHTML = `
+      <section class="section"><h2>Bluetooth-Empfänger</h2>
+        <p class="lead">${c.online ? "" : "<b>Der Input-Dienst läuft nicht.</b> "}Die ESP32-Empfänger melden sich automatisch im Netz. Zum Koppeln den Controller in den Kopplungsmodus bringen: DualSense/DS4 Create bzw. Share + PS halten, Xbox den Pair-Knopf oben halten, Switch Pro den Sync-Knopf neben USB-C.</p>
+        ${espHtml || `<div class="panel"><div class="empty-note">Noch kein ESP32 gefunden. Firmware flashen, per LAN oder WLAN verbinden – er taucht dann hier auf.</div></div>`}
+      </section>
+      <section class="section"><h2>Spieler</h2>
+        <p class="lead">Virtuelle Gamepads, die RetroArch sieht. Die Lichtleiste bzw. Spieler-LEDs am Controller zeigen die Nummer.</p>
+        <div class="panel"><div class="slots">${pads.map((p) => `
+          <div class="slot ${p.owner ? "used" : ""}"><div class="n">P${p.pad}</div><div class="who">${esc(p.owner || "frei")}</div>
+          ${p.owner ? `<button class="btn small" data-rumble="${p.pad}" style="margin-top:.4rem">Vibrieren</button>` : ""}</div>`).join("")}</div></div>
+      </section>
+      ${formSection("Verhalten", "",
+        F.check("input.allow_new_controllers", "Neue Controller erlauben", "Aus: nur bereits gekoppelte Controller verbinden sich.") +
+        F.check("input.nav_from_controllers", "Menü mit Controller bedienen", "Steuert die Spieleauswahl in der Fire-TV-App mit dem Controller.") +
+        F.number("input.deadzone", "Totzone der Analogsticks", "0 bis 0,4 – höher bei driftenden Sticks.", 'step="0.01" min="0" max="0.4"'))}`;
+
+    main.querySelectorAll("[data-esp]").forEach((b) => b.onclick = () => {
+      if (b.dataset.act === "forget" && !confirm("Alle gespeicherten Kopplungen dieses Empfängers löschen?")) return;
+      run(b, () => post(`/api/esp32/${encodeURIComponent(b.dataset.esp)}/cmd`, { action: b.dataset.act }), "Befehl gesendet.");
+    });
+    main.querySelectorAll("[data-disc]").forEach((b) => b.onclick = () =>
+      run(b, () => post(`/api/esp32/${encodeURIComponent(b.dataset.disc)}/cmd`, { action: "disconnect", index: Number(b.dataset.idx) }), "Controller wird getrennt."));
+    main.querySelectorAll("[data-rumble]").forEach((b) => b.onclick = () =>
+      run(b, () => post("/api/controllers/rumble", { pad: Number(b.dataset.rumble) })));
+    main.querySelectorAll("[data-fix]").forEach((sel) => sel.onchange = () => {
+      const map = { ...(S.settings.input.fixed_slots || {}) };
+      if (sel.value) map[sel.dataset.fix] = Number(sel.value); else delete map[sel.dataset.fix];
+      saveSettings({ input: { fixed_slots: map } });
+    });
+  }
+
+  // ------------------------------------------------------------ Stream & Moonlight
+  async function viewStream() {
+    main.innerHTML = `<section class="section"><h2>Fernseher koppeln</h2>
+        <p class="lead">In Moonlight auf dem Fire TV den Server „${esc(S.settings.general.moonlight_pc_name)}“ auswählen. Moonlight zeigt eine vierstellige PIN – die hier eingeben. Die RetroHub-App bekommst du über die Downloader-App mit der Adresse <code>${esc(location.hostname)}:${esc(location.port || "80")}/app</code>.</p>
+        <form class="panel form" id="pairForm">
+          <div class="grid2">
+            <label class="field"><span>PIN</span><input class="pin" id="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required></label>
+            <label class="field"><span>Name des Geräts</span><input id="pairName" value="Fernseher Wohnzimmer"></label>
+          </div>
+          <div class="actions"><button class="btn primary" type="submit">Koppeln</button></div>
+        </form></section>
+      <section class="section"><h2>Gekoppelte Geräte</h2><div class="panel" id="clients"><div class="empty-note">Lade …</div></div></section>
+      ${formSection("Stream", "Die Auflösung der virtuellen Anzeige. 1080p mit 60 Bildern ist für Retro-Spiele und die Vega-8-Grafik der beste Kompromiss.",
+        `<div class="grid2">${F.select("stream.width", "Auflösung", [[1280, "1280 × 720"], [1920, "1920 × 1080"], [2560, "2560 × 1440"], [3840, "3840 × 2160"]])}
+         ${F.select("stream.fps", "Bilder pro Sekunde", [[30, "30"], [50, "50 (PAL-Spiele)"], [60, "60"]])}</div>
+         <div class="grid2">${F.select("stream.encoder", "Video-Encoder", [["vaapi", "Grafikkarte (VA-API)"], ["software", "Prozessor (Software)"]])}
+         ${F.number("stream.max_bitrate_mbps", "Maximale Bitrate (Mbit/s)", "0 = Moonlight entscheidet. Im WLAN sind 15–25 Mbit/s ein guter Wert.", 'min="0" max="150"')}</div>
+         ${F.check("stream.hevc", "HEVC (H.265) anbieten", "Bessere Bildqualität bei gleicher Bitrate – Fire TV 4K kann das.")}`,
+        (patch, btn) => {
+          const h = { 1280: 720, 1920: 1080, 2560: 1440, 3840: 2160 }[patch.stream.width];
+          patch.stream.height = h;
+          return saveSettings(patch, btn);
+        })}
+      ${formSection("Moonlight", "",
+        `<div class="grid2">${F.text("general.moonlight_pc_name", "Server-Name in Moonlight")}
+          ${F.text("general.moonlight_app_name", "App-Name in Moonlight")}</div>
+         ${F.check("general.per_system_apps", "Jede Konsole als eigene App in Moonlight", "Praktisch für Geräte ohne RetroHub-App: Moonlight zeigt dann N64, SNES … als Kacheln.")}
+         ${F.check("general.return_to_launcher", "Nach Spielende zurück zur Spieleauswahl im Stream", "Aus: Spielende beendet den Stream und du landest wieder in der Fire-TV-App.")}`)}
+      ${formSection("Sunshine-Zugang", "RetroHub steuert Sunshine über dessen Web-API. Der Installer hat das eingerichtet.",
+        `<div class="grid2">${F.text("sunshine.user", "Benutzer")}${F.text("sunshine.password", "Passwort", "", 'type="password" autocomplete="new-password"')}</div>`)}`;
+
+    document.getElementById("pairForm").onsubmit = (ev) => {
+      ev.preventDefault();
+      run(ev.submitter, () => post("/api/sunshine/pair", { pin: document.getElementById("pin").value, name: document.getElementById("pairName").value }),
+        "Gekoppelt! Moonlight zeigt jetzt die Apps.").then(loadClients);
+    };
+    loadClients();
+  }
+
+  async function loadClients() {
+    const box = document.getElementById("clients");
+    if (!box) return;
+    const st = await api("/api/sunshine/status").catch((e) => ({ online: false, error: e.message }));
+    if (!st.online) { box.innerHTML = `<div class="row"><span class="dot bad"></span><div class="grow"><div class="title">Sunshine nicht erreichbar</div><div class="sub">${esc(st.error || "")}</div></div></div>`; return; }
+    const clients = st.clients || [];
+    box.innerHTML = `<div class="row"><span class="dot ok"></span><div class="grow"><div class="title">Sunshine ${esc(st.version || "")}</div>
+      <div class="sub">${st.restart_pending ? "Neustart nach dem laufenden Stream geplant" : "läuft"}</div></div></div>` +
+      (clients.length ? clients.map((c) => `<div class="row"><div class="grow"><div class="title">${esc(c.name || "Unbenannt")}</div><div class="sub">${esc(c.uuid || "")}</div></div>
+        <button class="btn small danger" data-unpair="${esc(c.uuid)}">Entkoppeln</button></div>`).join("")
+        : `<div class="row"><div class="grow sub">Noch kein Gerät gekoppelt.</div></div>`);
+    box.querySelectorAll("[data-unpair]").forEach((b) => b.onclick = () => {
+      if (!confirm("Dieses Gerät entkoppeln?")) return;
+      run(b, () => post("/api/sunshine/unpair", { uuid: b.dataset.unpair }), "Entkoppelt.").then(loadClients);
+    });
+  }
+
+  // ------------------------------------------------------------ Emulation
+  function viewEmulation() {
+    const hk = S.settings.retroarch.hotkey_enable === "guide" ? "Home/PS" : "Select";
+    main.innerHTML = `
+      ${formSection("Bild", "",
+        `${F.select("retroarch.shader", "Bildfilter", [["none", "Keiner (scharfe Pixel)"], ["auto", "Automatisch: Röhren-TV für Konsolen, LCD für Handhelds"], ["crt", "Röhren-TV"], ["lcd", "LCD-Raster"], ["sharp", "Scharf, gleichmäßig skaliert"]])}
+         ${F.select("retroarch.video_driver", "Grafik-Schnittstelle", [["vulkan", "Vulkan (empfohlen, nötig für N64-ParaLLEl)"], ["glcore", "OpenGL"]], "Bei schwarzem Bild oder Abstürzen auf OpenGL umstellen.")}
+         <div class="grid2">${F.select("retroarch.aspect", "Seitenverhältnis", [["core", "Original"], ["4:3", "4:3"], ["16:9", "16:9 (gestreckt)"], ["full", "Ganzer Bildschirm"]])}
+         <div>${F.check("retroarch.integer_scale", "Nur ganzzahlig skalieren", "Gleich große Pixel, dafür schmaler Rand.")}
+         ${F.check("retroarch.smooth", "Weichzeichnen")}${F.check("retroarch.show_fps", "Bildrate anzeigen")}</div></div>`)}
+      ${formSection("Reaktionszeit", "Run-Ahead rechnet ein Bild voraus und gleicht so Eingabeverzögerung aus. Wird nur bei leichten Systemen (8/16 Bit, Handhelds) angewendet.",
+        `${F.check("retroarch.runahead", "Run-Ahead")}
+         <div class="grid2">${F.select("retroarch.runahead_frames", "Bilder voraus", [[1, "1 (empfohlen)"], [2, "2"], [3, "3"]])}
+         ${F.number("retroarch.audio_latency", "Audio-Puffer (ms)", "Kleiner = weniger Verzögerung, zu klein knackt.", 'min="16" max="256" step="8"')}</div>`)}
+      ${formSection("Spielstände und Tasten", `Tastenkombinationen mit <b>${hk}</b> gedrückt halten: + Start beendet das Spiel, + X öffnet das RetroArch-Menü, + R1 speichert, + L1 lädt, + R2 spult vor.`,
+        `${F.select("retroarch.hotkey_enable", "Taste für Kombinationen", [["select", "Select / Share / −"], ["guide", "Home / PS / Xbox"]])}
+         ${F.check("retroarch.autosave_state", "Beim Beenden automatisch speichern und beim Start fortsetzen")}
+         ${F.check("retroarch.rewind", "Zurückspulen (L2) erlauben", "Kostet etwas Leistung.")}`)}`;
+  }
+
+  // ------------------------------------------------------------ System
+  async function viewSystem() {
+    main.innerHTML = `
+      ${formSection("Ordner", "Pfade im Container. Die ROMs liegen typischerweise auf dem NAS und werden per Bind-Mount eingebunden.",
+        F.text("paths.roms", "ROMs") + F.text("paths.bios", "BIOS") + F.text("paths.saves", "Spielstände") +
+        F.text("paths.cores", "RetroArch-Cores") +
+        F.text("paths.esde_media", "ES-DE-Medien (optional)", "z. B. der Ordner downloaded_media aus EmuDeck – vorhandene Cover und Screenshots werden übernommen.") +
+        F.text("paths.esde_gamelists", "ES-DE-Gamelists (optional)", "Ordner mit &lt;konsole&gt;/gamelist.xml – liefert Namen, Beschreibungen, Genres."))}
+      <section class="section"><h2>Protokolle</h2>
+        <div class="actions" style="margin-top:0">
+          <select id="logSrc" style="width:auto">${["retrohub", "sunshine", "inputd", "sway", "retroarch", "launcher"].map((s) => `<option>${s}</option>`).join("")}</select>
+          <button class="btn" id="logBtn">Anzeigen</button>
+        </div>
+        <div class="panel" style="margin-top:.8rem"><pre class="logs" id="logs">–</pre></div>
+      </section>
+      <section class="section"><h2>Downloads</h2>
+        <p class="lead">Fire-TV-App: in der Downloader-App auf dem Fire TV <code>${esc(location.hostname)}:${esc(location.port || "80")}/app</code> eingeben.</p>
+        <div class="panel" id="dl"><div class="empty-note">Lade …</div></div>
+      </section>
+      <section class="section"><h2>Aktualisieren</h2>
+        <p class="lead">Im Container <code>retrohub-update</code> ausführen, oder auf dem Proxmox-Host <code>pct exec &lt;ID&gt; -- retrohub-update</code>. Das holt den neuesten Stand von GitHub und lädt App und Firmware neu.</p></section>
+      <section class="section"><h2>Über</h2><p class="lead">RetroHub ${esc(S.info?.version || "")} auf ${esc(S.info?.hostname || "")}.</p></section>`;
+    api("/api/downloads").then((d) => {
+      const box = document.getElementById("dl");
+      if (!box) return;
+      box.innerHTML = d.files.map((f) => `<div class="row"><span class="dot ${f.available ? "ok" : "warn"}"></span>
+          <div class="grow"><div class="title">${esc(f.label)}</div><div class="sub">${esc(f.name)}${f.available ? `, ${(f.size / 1048576).toFixed(1)} MB` : ", noch nicht geladen"}</div></div>
+          ${f.available ? `<a class="btn small" href="${f.url}">Laden</a>` : ""}</div>`).join("") +
+        `<div class="row wrap"><div class="grow"><div class="title">ESP32 im Browser flashen</div><div class="sub">Chrome oder Edge am PC, ESP32 per USB</div></div>
+          <a class="btn small" href="${esc(d.flasher)}" target="_blank" rel="noopener">Flash-Seite öffnen</a>
+          <a class="btn small" href="${esc(d.releases)}" target="_blank" rel="noopener">GitHub-Release</a></div>`;
+    }).catch(() => {});
+    const load = async () => {
+      const r = await run(null, () => api(`/api/logs?source=${document.getElementById("logSrc").value}&lines=300`));
+      if (r) { const pre = document.getElementById("logs"); pre.textContent = r.text || "(leer)"; pre.scrollTop = pre.scrollHeight; }
+    };
+    document.getElementById("logBtn").onclick = load;
+  }
+
+  // ------------------------------------------------------------ Routing
+  const VIEWS = { overview: viewOverview, library: viewLibrary, controllers: viewControllers, stream: viewStream, emulation: viewEmulation, system: viewSystem };
+  function current() { return (location.hash || "#overview").slice(1); }
+  async function route() {
+    const name = VIEWS[current()] ? current() : "overview";
+    document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#${name}`));
+    try { await VIEWS[name](); } catch (e) { main.innerHTML = `<div class="panel"><div class="empty-note">${esc(e.message)}</div></div>`; }
+  }
+  window.addEventListener("hashchange", route);
+
+  function connectWs() {
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    ws.onmessage = (m) => {
+      let ev;
+      try { ev = JSON.parse(m.data); } catch (_) { return; }
+      if (ev.type === "session") { S.session = ev; renderLive(); renderNow(); }
+      else if (ev.type === "controllers") { S.controllers = ev; if (current() === "controllers" && !document.activeElement?.matches("select,input")) viewControllers(); }
+      else if (ev.type === "error") toast(ev.message, true);
+      else if (ev.type === "covers" && current() === "library") pollCovers();
+    };
+    ws.onclose = () => setTimeout(connectWs, 3000);
+  }
+
+  (async () => {
+    try {
+      [S.info, S.settings] = await Promise.all([api("/api/info"), api("/api/settings")]);
+      S.session = S.info.session;
+      renderLive();
+      S.controllers = await api("/api/controllers");
+    } catch (e) {
+      main.innerHTML = `<div class="panel"><div class="empty-note">RetroHub nicht erreichbar: ${esc(e.message)}</div></div>`;
+      return;
+    }
+    connectWs();
+    route();
+  })();
+})();

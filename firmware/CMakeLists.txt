@@ -1,0 +1,21 @@
+# RetroHub ESP32-Bluetooth-Empfänger (ESP-IDF 5.4 + Bluepad32 4.2.0)
+cmake_minimum_required(VERSION 3.16)
+set(CMAKE_C_STANDARD 11)
+
+# Bluepad32 wird von setup.sh nach ./bluepad32 geklont (oder BLUEPAD32_ROOT setzen)
+if(DEFINED ENV{BLUEPAD32_ROOT})
+    set(BLUEPAD32_ROOT $ENV{BLUEPAD32_ROOT})
+else()
+    set(BLUEPAD32_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/bluepad32)
+endif()
+if(NOT EXISTS ${BLUEPAD32_ROOT}/src/components/bluepad32)
+    message(FATAL_ERROR "Bluepad32 fehlt – bitte zuerst ./setup.sh ausführen")
+endif()
+if(NOT EXISTS ${BLUEPAD32_ROOT}/src/components/btstack)
+    message(FATAL_ERROR "BTstack ist noch nicht eingebunden – bitte ./setup.sh ausführen")
+endif()
+set(EXTRA_COMPONENT_DIRS ${BLUEPAD32_ROOT}/src/components)
+
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+
+project(retrohub_bt_receiver)
