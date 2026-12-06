@@ -16,4 +16,10 @@ idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;board.defaults" set-target esp3
 idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;board.defaults" build
 (cd build && esptool.py --chip esp32 merge_bin -o "../retrohub-esp32-$board.bin" \
   --flash_mode dio --flash_size 4MB @flash_args)
-echo "Fertig: firmware/retrohub-esp32-$board.bin"
+# Einzelteile: Flash-Seite schreibt nur diese (NVS mit WLAN und Kopplungen bleibt erhalten),
+# die App allein ist das Abbild für Updates übers Netzwerk
+cp build/bootloader/bootloader.bin "retrohub-esp32-$board-bootloader.bin"
+cp build/partition_table/partition-table.bin "retrohub-esp32-$board-partitions.bin"
+cp build/ota_data_initial.bin "retrohub-esp32-$board-otadata.bin"
+cp build/retrohub_bt_receiver.bin "retrohub-esp32-$board-app.bin"
+echo "Fertig: firmware/retrohub-esp32-$board*.bin"

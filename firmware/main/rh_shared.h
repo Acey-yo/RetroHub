@@ -8,7 +8,7 @@
 #include "freertos/task.h"
 
 #define RH_FW_MAJOR 1
-#define RH_FW_MINOR 2
+#define RH_FW_MINOR 3
 #define RH_FW_PATCH 0
 
 #define RH_MAX_CTRL CONFIG_BLUEPAD32_MAX_DEVICES
@@ -24,11 +24,13 @@ enum {
     RH_T_INFO = 0x03,
     RH_T_HEARTBEAT = 0x04,
     RH_T_PONG = 0x05,
+    RH_T_OTA_STATUS = 0x06,
     RH_T_ACK = 0x81,
     RH_T_RUMBLE = 0x82,
     RH_T_PLAYER = 0x83,
     RH_T_CMD = 0x84,
     RH_T_PING = 0x85,
+    RH_T_OTA = 0x86,
 };
 
 enum {
@@ -126,11 +128,30 @@ typedef struct __attribute__((packed)) {
     uint32_t token;
 } rh_ping_t;
 
+// Firmware-Update: Server -> ESP32 "hol dir die Firmware von http://<absender>:<port>/download/…"
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint16_t port;
+    uint16_t reserved;
+} rh_ota_t;
+
+// Fortschritt ESP32 -> Server
+enum { RH_OTA_IDLE = 0, RH_OTA_RUNNING = 1, RH_OTA_DONE = 2, RH_OTA_FAILED = 3 };
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint8_t state;
+    uint8_t percent;
+    uint16_t http_status;
+    int32_t error;  // 0 oder esp_err_t; -1 Verbindung, -2 HTTP, -3 unvollständig
+} rh_ota_status_t;
+
 _Static_assert(sizeof(rh_hello_t) == 40, "HELLO-Größe");
 _Static_assert(sizeof(rh_state_t) == 24, "STATE-Größe");
 _Static_assert(sizeof(rh_info_t) == 48, "INFO-Größe");
 _Static_assert(sizeof(rh_heartbeat_t) == 22, "HEARTBEAT-Größe");
 _Static_assert(sizeof(rh_ping_t) == 8, "PING-Größe");
+_Static_assert(sizeof(rh_ota_t) == 8, "OTA-Größe");
+_Static_assert(sizeof(rh_ota_status_t) == 12, "OTA-STATUS-Größe");
 
 // ------------------------------------------------------------------ Controller-Zustand
 typedef struct {
@@ -186,3 +207,9 @@ static inline void rh_net_kick(void) {
     if (g_net_task)
         xTaskNotifyGive(g_net_task);
 }
+
+// ------------------------------------------------------------------ Firmware-Update übers Netzwerk
+void rh_ota_start(uint32_t server_ip, uint16_t port);   // IP in Netzwerk-Byte-Reihenfolge
+bool rh_ota_take_status(rh_ota_status_t* out);          // true, wenn sich der Stand geändert hat
+void rh_ota_confirm(void);                               // neue Firmware läuft und erreicht den Server
+bool rh_ota_pending_verify(void);

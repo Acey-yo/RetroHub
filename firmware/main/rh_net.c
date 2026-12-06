@@ -248,6 +248,8 @@ static void net_task(void* arg) {
     bool was_connected[RH_MAX_CTRL] = {0};
     uint16_t seq[RH_MAX_CTRL] = {0};
     bool acked = false;
+    // Frisch per Netzwerk aktualisiert? Dann muss die neue Firmware den Server erreichen, sonst zurück
+    bool verify_pending = rh_ota_pending_verify();
 
     ESP_LOGI(TAG, "Suche RetroHub-Server auf UDP-Port %d …", CONFIG_RH_UDP_PORT);
 
@@ -347,6 +349,17 @@ static void net_task(void* arg) {
             }
         }
 
+        // --- Firmware-Update: Fortschritt melden
+        rh_ota_status_t os;
+        if (server_known && rh_ota_take_status(&os)) {
+            hdr(&os.h, RH_T_OTA_STATUS);
+            sendto(sock, &os, sizeof(os), 0, (struct sockaddr*)&server, sizeof(server));
+        }
+        if (verify_pending && !acked && now > 180000) {
+            ESP_LOGE(TAG, "Neue Firmware erreicht den Server nicht – zurück zur vorherigen");
+            esp_restart();
+        }
+
         // --- Antworten/Befehle vom Server
         uint8_t buf[64];
         struct sockaddr_in from;
@@ -364,11 +377,21 @@ static void net_task(void* arg) {
                         sendto(sock, pg, sizeof(rh_ping_t), 0, (struct sockaddr*)&from, flen);
                     }
                     break;
+                case RH_T_OTA:
+                    if (n >= (int)sizeof(rh_ota_t)) {
+                        rh_ota_t* o = (rh_ota_t*)buf;
+                        rh_ota_start(from.sin_addr.s_addr, o->port);
+                    }
+                    break;
                 case RH_T_ACK:
                     if (!acked) {
                         char ip[16];
                         inet_ntoa_r(from.sin_addr, ip, sizeof(ip));
                         ESP_LOGI(TAG, "Verbunden mit RetroHub %s", ip);
+                        if (verify_pending) {
+                            rh_ota_confirm();
+                            verify_pending = false;
+                        }
                     }
                     server = from;
                     server.sin_port = htons(CONFIG_RH_UDP_PORT);

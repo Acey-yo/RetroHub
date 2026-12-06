@@ -35,8 +35,8 @@ except ImportError:  # erlaubt Tests ohne evdev
 # ------------------------------------------------------------------ Protokoll
 MAGIC = b"RH"
 VERSION = 1
-T_HELLO, T_STATE, T_INFO, T_HEARTBEAT, T_PONG = 0x01, 0x02, 0x03, 0x04, 0x05
-T_ACK, T_RUMBLE, T_PLAYER, T_CMD, T_PING = 0x81, 0x82, 0x83, 0x84, 0x85
+T_HELLO, T_STATE, T_INFO, T_HEARTBEAT, T_PONG, T_OTA_STATUS = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06
+T_ACK, T_RUMBLE, T_PLAYER, T_CMD, T_PING, T_OTA = 0x81, 0x82, 0x83, 0x84, 0x85, 0x86
 CMD_ALLOW_NEW, CMD_FORGET, CMD_DISCONNECT, CMD_REBOOT = 1, 3, 4, 5
 
 HELLO = struct.Struct("<2sBB6s3BBBB24s")       # 40 Bytes
@@ -48,6 +48,9 @@ RUMBLE = struct.Struct("<2sBBBBBBH")           # 10 Bytes
 PLAYER = struct.Struct("<2sBBBBBBB")           # 9 Bytes
 CMD = struct.Struct("<2sBBBB")                 # 6 Bytes
 PING = struct.Struct("<2sBBI")                 # 8 Bytes, Antwort PONG gleich aufgebaut (ab Firmware 1.2)
+OTA = struct.Struct("<2sBBHH")                 # 8 Bytes: HTTP-Port des Servers (ab Firmware 1.3)
+OTA_STATUS = struct.Struct("<2sBBBBHi")        # 12 Bytes: Zustand, Prozent, HTTP-Status, Fehler
+OTA_STATES = {0: "idle", 1: "running", 2: "done", 3: "failed"}
 
 # Bluepad32-Bitmasken
 DPAD_UP, DPAD_DOWN, DPAD_RIGHT, DPAD_LEFT = 1, 2, 4, 8
@@ -202,6 +205,8 @@ class Esp32:
     # Funk-Laufzeit (Server -> ESP32 -> Server), letzte 30 Messungen
     rtts: deque = field(default_factory=lambda: deque(maxlen=30))
     pings: deque = field(default_factory=lambda: deque(maxlen=30))
+    # Firmware-Update übers Netzwerk: {"state", "percent", "error", "from", "since"}
+    ota: dict | None = None
 
     def ctrl(self, idx: int) -> Controller:
         if idx not in self.controllers:
@@ -256,6 +261,8 @@ class Daemon(asyncio.DatagramProtocol):
                 self._on_heartbeat(data, addr)
             elif kind == T_PONG and len(data) >= PING.size:
                 self._on_pong(data, addr)
+            elif kind == T_OTA_STATUS and len(data) >= OTA_STATUS.size:
+                self._on_ota_status(data, addr)
         except struct.error as exc:
             log.debug("Defektes Paket von %s: %s", addr, exc)
 
@@ -283,7 +290,15 @@ class Daemon(asyncio.DatagramProtocol):
     def _on_hello(self, data: bytes, addr) -> None:
         _, _, _, mac, fa, fb, fc, link, max_ctrl, flags, name = HELLO.unpack_from(data)
         esp = self._esp_for(addr, mac_str(mac))
-        esp.fw, esp.link, esp.max_ctrl, esp.flags = f"{fa}.{fb}.{fc}", "Ethernet" if link == 0 else "WLAN", max_ctrl, flags
+        fw = f"{fa}.{fb}.{fc}"
+        if esp.ota and esp.ota.get("state") in ("running", "done") and fw != esp.ota.get("from"):
+            log.info("ESP32 %s läuft jetzt mit Firmware %s", esp.id, fw)
+            esp.ota = {"state": "updated", "percent": 100, "error": None, "from": esp.ota.get("from"), "to": fw,
+                       "since": time.monotonic()}
+        elif esp.ota and esp.ota.get("state") == "done" and fw == esp.ota.get("from"):
+            esp.ota = {**esp.ota, "state": "failed", "error": "Neue Firmware ist nicht gestartet – alte läuft weiter",
+                       "since": time.monotonic()}
+        esp.fw, esp.link, esp.max_ctrl, esp.flags = fw, "Ethernet" if link == 0 else "WLAN", max_ctrl, flags
         esp.name = cstr(name) or "ESP32"
         for c in esp.controllers.values():
             c.last_seq = -1  # ESP32 hat (neu) angemeldet – Zähler beginnt von vorn
@@ -359,6 +374,32 @@ class Daemon(asyncio.DatagramProtocol):
         rtt = (int(time.monotonic() * 1000) - token) & 0xFFFFFFFF
         if rtt < 5000 and token in esp.pings:
             esp.rtts.append(rtt)
+
+    def _on_ota_status(self, data: bytes, addr) -> None:
+        esp = self._esp_for(addr)
+        if not esp:
+            return
+        _, _, _, state, percent, http, err = OTA_STATUS.unpack_from(data)
+        st = OTA_STATES.get(state, "idle")
+        error = None
+        if st == "failed":
+            error = {-1: "Server nicht erreichbar", -3: "Download abgebrochen"}.get(err)
+            if err == -2:
+                error = f"Firmware-Datei nicht abrufbar (HTTP {http})" if http else "Ungültige Antwort vom Server"
+            elif error is None:
+                error = f"Fehler 0x{err & 0xFFFFFFFF:x}"
+        prev = esp.ota or {}
+        esp.ota = {"state": st, "percent": percent, "error": error, "from": prev.get("from", esp.fw),
+                   "since": prev.get("since", time.monotonic())}
+        log.info("Firmware-Update %s: %s %s%%%s", esp.id, st, percent, f" ({error})" if error else "")
+        self._status_dirty = True
+
+    def start_ota(self, esp: Esp32, port: int) -> None:
+        if not self.transport:
+            return
+        esp.ota = {"state": "requested", "percent": 0, "error": None, "from": esp.fw, "since": time.monotonic()}
+        self.transport.sendto(OTA.pack(MAGIC, VERSION, T_OTA, port, 0), esp.addr)
+        self._status_dirty = True
 
     def _ping(self, esp: Esp32) -> None:
         if not self.transport:
@@ -477,6 +518,15 @@ class Daemon(asyncio.DatagramProtocol):
             tick += 1
             now = time.monotonic()
             for esp in self.esps.values():
+                if esp.ota and esp.ota["state"] in ("requested", "running", "done") \
+                        and now - esp.ota["since"] > (30 if esp.ota["state"] == "requested" else 240):
+                    msg = "ESP32 hat nicht reagiert – Firmware 1.3 oder neuer nötig" \
+                        if esp.ota["state"] == "requested" else "Keine Rückmeldung nach dem Update"
+                    esp.ota = {**esp.ota, "state": "failed", "error": msg, "since": now}
+                    self._status_dirty = True
+                elif esp.ota and esp.ota["state"] in ("updated", "failed") and now - esp.ota["since"] > 900:
+                    esp.ota = None  # Ergebnis nach 15 Minuten ausblenden
+                    self._status_dirty = True
                 if esp.online:
                     self._ping(esp)
                     if tick % 5 == 0 and esp.rtts:
@@ -499,6 +549,7 @@ class Daemon(asyncio.DatagramProtocol):
             esps.append({
                 "id": esp.id, "name": esp.name, "ip": esp.addr[0], "fw": esp.fw, "link": esp.link, "rssi": esp.rssi,
                 "online": esp.online, "uptime": esp.uptime, "free_heap": esp.free_heap, **self._rtt_stats(esp),
+                "ota": {k: v for k, v in esp.ota.items() if k != "since"} if esp.ota else None,
                 "allow_new": not bool(esp.flags & FLAG_LOCKED),
                 "controllers": [{"index": c.idx, "connected": c.connected, "model": c.model, "bt_addr": c.bt_addr,
                                  "battery": c.battery, "pad": c.pad} for c in esp.controllers.values() if c.connected],
@@ -558,6 +609,8 @@ class Daemon(asyncio.DatagramProtocol):
                 self._send_cmd(esp, CMD_FORGET)
             elif action == "reboot":
                 self._send_cmd(esp, CMD_REBOOT)
+            elif action == "ota":
+                self.start_ota(esp, int(msg.get("port") or 8787))
             elif action == "disconnect" and msg.get("index") is not None:
                 self._send_cmd(esp, CMD_DISCONNECT, int(msg["index"]))
         elif cmd == "rumble_test":

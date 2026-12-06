@@ -16,6 +16,17 @@ if(NOT EXISTS ${BLUEPAD32_ROOT}/src/components/btstack)
 endif()
 set(EXTRA_COMPONENT_DIRS ${BLUEPAD32_ROOT}/src/components)
 
+# Firmware-Version steht nur in main/rh_shared.h – daraus auch die App-Version im Abbild
+# (die liest RetroHub aus, um Updates anzubieten)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/main/rh_shared.h RH_SHARED_H)
+string(REGEX MATCH "RH_FW_MAJOR ([0-9]+)" _m "${RH_SHARED_H}")
+set(RH_V1 ${CMAKE_MATCH_1})
+string(REGEX MATCH "RH_FW_MINOR ([0-9]+)" _m "${RH_SHARED_H}")
+set(RH_V2 ${CMAKE_MATCH_1})
+string(REGEX MATCH "RH_FW_PATCH ([0-9]+)" _m "${RH_SHARED_H}")
+set(RH_V3 ${CMAKE_MATCH_1})
+set(PROJECT_VER "${RH_V1}.${RH_V2}.${RH_V3}")
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 project(retrohub_bt_receiver)

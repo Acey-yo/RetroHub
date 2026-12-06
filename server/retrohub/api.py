@@ -44,6 +44,42 @@ DOWNLOADS = {
     "retrohub-esp32-wt32-eth01.bin": "ESP32-Firmware WT32-ETH01",
     "retrohub-esp32-wifi.bin": "ESP32-Firmware WLAN (jedes ESP32-Board)",
 }
+# Firmware allein (ohne Bootloader) – holen sich die ESP32 beim Update übers Netzwerk
+FIRMWARE_APPS = ("retrohub-esp32-olimex-poe-app.bin", "retrohub-esp32-wt32-eth01-app.bin", "retrohub-esp32-wifi-app.bin")
+_fw_cache: dict[str, tuple[float, str | None]] = {}
+
+
+def _app_version(p: Path) -> str | None:
+    """Versionsnummer aus dem App-Abbild (esp_app_desc_t ab Byte 32)."""
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        return None
+    cached = _fw_cache.get(str(p))
+    if cached and cached[0] == mtime:
+        return cached[1]
+    version = None
+    try:
+        with p.open("rb") as fh:
+            head = fh.read(96)
+        if len(head) >= 80 and int.from_bytes(head[32:36], "little") == 0xABCD5432:
+            version = head[48:80].split(b"\0", 1)[0].decode("ascii", "ignore") or None
+    except OSError:
+        pass
+    _fw_cache[str(p)] = (mtime, version)
+    return version
+
+
+def _firmware_latest() -> str | None:
+    versions = [v for v in (_app_version(DOWNLOAD_DIR / f) for f in FIRMWARE_APPS) if v]
+    return max(versions, key=_version_tuple) if versions else None
+
+
+def _version_tuple(v: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(x) for x in v.split(".")[:3])
+    except ValueError:
+        return (0,)
 
 
 # ---------------------------------------------------------------- Hilfen
@@ -156,7 +192,7 @@ class UnpairBody(BaseModel):
 
 
 class Esp32Cmd(BaseModel):
-    action: str  # allow_new | deny_new | forget | reboot | disconnect
+    action: str  # allow_new | deny_new | forget | reboot | disconnect | ota
     index: int | None = None
 
 
@@ -513,14 +549,17 @@ async def sunshine_apply():
 
 @app.get("/api/controllers")
 async def controllers():
-    return inputlink.status
+    return {**inputlink.status, "firmware_latest": _firmware_latest()}
 
 
 @app.post("/api/esp32/{esp_id}/cmd", dependencies=admin)
 async def esp32_cmd(esp_id: str, body: Esp32Cmd):
-    if body.action not in ("allow_new", "deny_new", "forget", "reboot", "disconnect"):
+    if body.action not in ("allow_new", "deny_new", "forget", "reboot", "disconnect", "ota"):
         raise HTTPException(400, "Unbekannte Aktion")
-    ok = await inputlink.send({"cmd": "esp32", "id": esp_id, "action": body.action, "index": body.index})
+    if body.action == "ota" and not _firmware_latest():
+        raise HTTPException(409, "Keine Firmware-Datei auf dem Server – im Container retrohub-update ausführen.")
+    ok = await inputlink.send({"cmd": "esp32", "id": esp_id, "action": body.action, "index": body.index,
+                               "port": int(os.environ.get("RETROHUB_HTTP_PORT", "8787"))})
     if not ok:
         raise HTTPException(503, "Input-Daemon nicht erreichbar")
     return {"ok": True}
@@ -610,7 +649,7 @@ async def downloads():
 @app.api_route("/download/{name}", methods=["GET", "HEAD"])  # Downloader fragt erst per HEAD
 async def download(name: str):
     p = DOWNLOAD_DIR / name
-    if name not in DOWNLOADS or not p.is_file():
+    if (name not in DOWNLOADS and name not in FIRMWARE_APPS) or not p.is_file():
         raise HTTPException(404, "Datei nicht vorhanden – im Container retrohub-update ausführen")
     media = "application/vnd.android.package-archive" if name.endswith(".apk") else "application/octet-stream"
     return FileResponse(p, media_type=media, filename=name)

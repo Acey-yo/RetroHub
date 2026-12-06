@@ -9,6 +9,18 @@ Kabel hat Bluetooth die Antenne für sich.
 Chrome oder Edge am Computer, **https://acey-yo.github.io/RetroHub/** öffnen, Board wählen und
 *Firmware installieren* klicken. Die Seite wird bei jedem Push automatisch neu gebaut.
 
+## Updates ohne Kabel (ab Firmware 1.3)
+
+Ab Firmware 1.3 aktualisiert sich der ESP32 übers Netzwerk: In den RetroHub-Einstellungen unter
+**Controller** erscheint beim Empfänger *Firmware aktualisieren*, sobald der Server eine neuere
+Firmware hat (die kommt mit `retrohub-update`). Der ESP32 lädt sie vom Server, startet neu und
+behält WLAN-Daten und Kopplungen. Startet die neue Firmware nicht sauber, nimmt er nach drei Minuten
+automatisch wieder die alte.
+
+Von 1.2 oder älter einmal per USB über die Flash-Seite auf 1.3 bringen (neue Partitionstabelle mit
+zwei Firmware-Bereichen). Die Frage nach dem Löschen mit **Nein** beantworten, dann bleiben WLAN und
+Kopplungen erhalten.
+
 ## Fertige Firmware per Datei
 
 Im [neuesten Release](https://github.com/Acey-yo/RetroHub/releases/latest) und in `prebuilt/`
@@ -32,6 +44,10 @@ Aufspielen per Datei:
   Adresse `0x0` flashen.
 - **Per Kommandozeile:** `pip install esptool` und dann
   `esptool --chip esp32 write_flash 0x0 prebuilt/retrohub-esp32-olimex-poe.bin`
+
+Das komplette Abbild ab 0x0 überschreibt auch die gespeicherten WLAN-Daten und Kopplungen. Wer sie
+behalten will, flasht die Einzelteile aus dem Release: `-bootloader.bin` an 0x1000,
+`-partitions.bin` an 0x8000, `-otadata.bin` an 0xF000 und `-app.bin` an 0x20000.
 
 Beim Olimex-Board während des Flashens das Netzwerkkabel ziehen, falls es per PoE versorgt wird
 (die Version ohne „ISO“ ist nicht galvanisch getrennt).

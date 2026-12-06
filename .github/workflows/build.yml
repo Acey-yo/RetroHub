@@ -64,7 +64,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ matrix.board }}
-          path: firmware/retrohub-esp32-${{ matrix.board }}.bin
+          path: firmware/retrohub-esp32-${{ matrix.board }}*.bin
 
   release:
     # Veröffentlicht APK und Firmware als GitHub-Release "v<VERSION>" (Version steht in der Datei VERSION).
@@ -92,6 +92,12 @@ jobs:
             dist/retrohub-esp32-olimex-poe.bin
             dist/retrohub-esp32-wt32-eth01.bin
             dist/retrohub-esp32-wifi.bin
+            dist/retrohub-esp32-olimex-poe-app.bin
+            dist/retrohub-esp32-wt32-eth01-app.bin
+            dist/retrohub-esp32-wifi-app.bin
+            dist/retrohub-esp32-*-bootloader.bin
+            dist/retrohub-esp32-*-partitions.bin
+            dist/retrohub-esp32-*-otadata.bin
 
   pages:
     # Flash-Seite für den ESP32 auf den Branch gh-pages legen (GitHub Pages)

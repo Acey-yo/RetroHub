@@ -117,7 +117,8 @@ wählen und die angezeigte PIN in den Einstellungen unter *Stream & Moonlight* e
 Am Computer in Chrome oder Edge **https://acey-yo.github.io/RetroHub/** öffnen, Board wählen,
 *Firmware installieren*. Ethernet-Boards danach ans LAN stecken; bei der WLAN-Variante (jedes
 normale ESP32-Board) fragt die Seite direkt nach WLAN-Name und Passwort. Der Empfänger findet
-RetroHub per Broadcast und erscheint unter *Controller*. Details und Selbstbauen: [`firmware/README.md`](firmware/README.md).
+RetroHub per Broadcast und erscheint unter *Controller*. Spätere Firmware-Updates gehen ohne Kabel:
+Einstellungen → Controller → *Firmware aktualisieren*. Details und Selbstbauen: [`firmware/README.md`](firmware/README.md).
 
 ## Bedienung
 
@@ -154,7 +155,7 @@ Stream bleibt, schaltet *Nach Spielende zurück zur Spieleauswahl im Stream* ein
 - **Bibliothek:** Scan, Cover laden, Konsolen an/aus, Emulator-Core je Konsole, ROM-Upload,
   Cover ersetzen, BIOS-Status.
 - **Controller:** ESP32-Empfänger, verbundene Controller, feste Spieler-Slots, neue Controller
-  sperren, Kopplungen löschen, Vibrationstest, Totzone.
+  sperren, Kopplungen löschen, Vibrationstest, Totzone, Funk-Laufzeit, Firmware-Update übers Netz.
 - **Stream & Moonlight:** Geräte koppeln/entkoppeln, automatisches Koppeln der App, Auflösung, FPS, Encoder, HEVC, Bitrate.
 - **Emulation:** Bildfilter (Röhren-TV, LCD), Seitenverhältnis, Run-Ahead, Spielstände, Hotkeys.
 - **System:** Ordner, Protokolle.

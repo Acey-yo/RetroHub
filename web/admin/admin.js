@@ -314,6 +314,30 @@
       + `${e.rtt_loss ? `, ${e.rtt_loss} % verloren` : ""} – ${verdict}`;
   }
 
+  // Firmware-Update übers Netzwerk (ab Firmware 1.3)
+  function verNum(v) {
+    const m = String(v || "").match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
+    return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3] || 0) : 0;
+  }
+
+  function otaHtml(e, latest) {
+    const o = e.ota;
+    if (o && o.state === "requested") return `<div class="sub">Firmware-Update angefordert …</div>`;
+    if (o && o.state === "running") return `<div class="sub">Firmware wird geladen: ${o.percent} %</div>
+      <div class="progress"><i style="width:${o.percent}%"></i></div>`;
+    if (o && o.state === "done") return `<div class="sub">Firmware geladen, Empfänger startet neu …</div>`;
+    if (!e.online) return "";
+    const busy = o && o.state === "failed" ? `<div class="sub warn">Update fehlgeschlagen: ${esc(o.error || "unbekannt")}. Die bisherige Firmware läuft weiter.</div>` : "";
+    const done = o && o.state === "updated" && o.to === e.fw ? `<div class="sub">Firmware aktualisiert auf ${esc(o.to || e.fw)}.</div>` : "";
+    if (!latest) return busy + done;
+    if (verNum(e.fw) < verNum("1.3.0")) {
+      return busy + done + `<div class="sub">Firmware ${esc(latest)} verfügbar. Updates übers Netz gehen ab Firmware 1.3 – dafür einmal per USB über die Flash-Seite flashen und „Löschen?“ mit <b>Nein</b> beantworten, dann bleiben WLAN und Kopplungen erhalten.</div>`;
+    }
+    if (verNum(e.fw) >= verNum(latest)) return busy + done;
+    return busy + done + `<div class="ota-offer"><span class="sub">Firmware ${esc(latest)} verfügbar.</span>
+      <button class="btn small primary" data-esp="${esc(e.id)}" data-act="ota">Firmware aktualisieren</button></div>`;
+  }
+
   function viewControllers() {
     const c = S.controllers;
     const fixed = S.settings.input.fixed_slots || {};
@@ -323,7 +347,7 @@
         <div class="row"><span class="dot ${e.online ? "ok" : "bad"}"></span>
           <div class="grow"><div class="title">${esc(e.name)}</div>
           <div class="sub">${esc(e.ip)}, ${esc(e.link)}${e.link === "WLAN" ? ` (${e.rssi} dBm)` : ""}, Firmware ${esc(e.fw)}, läuft seit ${fmtUptime(e.uptime)}</div>
-          <div class="sub">${rttText(e)}</div></div></div>
+          <div class="sub">${rttText(e)}</div>${otaHtml(e, c.firmware_latest)}</div></div>
         ${(e.controllers || []).map((ct) => `<div class="row wrap">
           <span class="dot ok"></span>
           <div class="grow"><div class="title">${esc(ct.model)}${ct.pad ? ` – Spieler ${ct.pad}` : ""}</div>
@@ -362,7 +386,9 @@
 
     main.querySelectorAll("[data-esp]").forEach((b) => b.onclick = () => {
       if (b.dataset.act === "forget" && !confirm("Alle gespeicherten Kopplungen dieses Empfängers löschen?")) return;
-      run(b, () => post(`/api/esp32/${encodeURIComponent(b.dataset.esp)}/cmd`, { action: b.dataset.act }), "Befehl gesendet.");
+      if (b.dataset.act === "ota" && !confirm("Firmware jetzt aktualisieren? Die Controller sind dabei rund eine Minute getrennt.")) return;
+      run(b, () => post(`/api/esp32/${encodeURIComponent(b.dataset.esp)}/cmd`, { action: b.dataset.act }),
+        b.dataset.act === "ota" ? "Update gestartet." : "Befehl gesendet.");
     });
     main.querySelectorAll("[data-disc]").forEach((b) => b.onclick = () =>
       run(b, () => post(`/api/esp32/${encodeURIComponent(b.dataset.disc)}/cmd`, { action: "disconnect", index: Number(b.dataset.idx) }), "Controller wird getrennt."));
@@ -507,7 +533,7 @@
       let ev;
       try { ev = JSON.parse(m.data); } catch (_) { return; }
       if (ev.type === "session") { S.session = ev; renderLive(); renderNow(); }
-      else if (ev.type === "controllers") { S.controllers = ev; if (current() === "controllers" && !document.activeElement?.matches("select,input")) viewControllers(); }
+      else if (ev.type === "controllers") { S.controllers = { firmware_latest: S.controllers?.firmware_latest, ...ev }; if (current() === "controllers" && !document.activeElement?.matches("select,input")) viewControllers(); }
       else if (ev.type === "error") toast(ev.message, true);
       else if (ev.type === "covers" && current() === "library") pollCovers();
     };

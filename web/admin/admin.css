@@ -105,6 +105,8 @@ code { font-size: .9em; background: #f1f2f5; padding: .05em .3em; border-radius:
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
 .dot.warn { background: var(--warn); }
+.sub.warn { color: var(--warn); }
+.ota-offer { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin-top: .45rem; }
 
 .swatch { width: .5rem; align-self: stretch; border-radius: 3px; flex: none; }
 
