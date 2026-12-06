@@ -20,7 +20,7 @@ BUILDBOT=https://buildbot.libretro.com
 if [ -z "${RETROHUB_REPO:-}" ]; then
   RETROHUB_REPO=$(git -C "$APP" config --get remote.origin.url 2>/dev/null | sed -E 's#^.*github\.com[:/]##; s#\.git$##' || true)
 fi
-RETROHUB_REPO="${RETROHUB_REPO:-Acey-yo/retrohub}"
+RETROHUB_REPO="${RETROHUB_REPO:-Acey-yo/RetroHub}"
 
 log()  { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33mWarnung: %s\033[0m\n' "$*"; }

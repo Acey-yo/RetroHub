@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # RetroHub im bestehenden Container aktualisieren (auf dem Proxmox-Host):
-#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/Acey-yo/retrohub/main/proxmox/update-lxc.sh)" -- <CTID>
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/Acey-yo/RetroHub/main/proxmox/update-lxc.sh)" -- <CTID>
 # oder im Container selbst:  retrohub-update
 set -euo pipefail
-REPO="${REPO:-Acey-yo/retrohub}"
+REPO="${REPO:-Acey-yo/RetroHub}"
 BRANCH="${BRANCH:-main}"
 CTID="${1:-}"
 if [ -z "$CTID" ]; then

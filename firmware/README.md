@@ -6,12 +6,12 @@ Kabel hat Bluetooth die Antenne für sich.
 
 ## Am einfachsten: im Browser
 
-Chrome oder Edge am Computer, **https://acey-yo.github.io/retrohub/** öffnen, Board wählen und
+Chrome oder Edge am Computer, **https://acey-yo.github.io/RetroHub/** öffnen, Board wählen und
 *Firmware installieren* klicken. Die Seite wird bei jedem Push automatisch neu gebaut.
 
 ## Fertige Firmware per Datei
 
-Im [neuesten Release](https://github.com/Acey-yo/retrohub/releases/latest) und in `prebuilt/`
+Im [neuesten Release](https://github.com/Acey-yo/RetroHub/releases/latest) und in `prebuilt/`
 liegen komplette Abbilder (Bootloader + Partitionen + App, ab Adresse 0x0):
 
 | Datei | Board |

@@ -35,7 +35,7 @@ session = SessionManager(settings, library, events, DATA_DIR / "logs")
 sunshine = Sunshine(settings)
 inputlink = InputLink(events)
 ADMIN_TOKEN = os.environ.get("RETROHUB_ADMIN_TOKEN", "")
-REPO = os.environ.get("RETROHUB_REPO", "Acey-yo/retrohub")
+REPO = os.environ.get("RETROHUB_REPO", "Acey-yo/RetroHub")
 DOWNLOAD_DIR = DATA_DIR / "download"
 DOWNLOADS = {
     "retrohub-tv.apk": "Fire-TV-App",

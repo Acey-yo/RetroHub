@@ -29,7 +29,7 @@ Sofanähe statt am Fire TV.
 | Couch-Oberfläche (TV-App und im Stream) | `web/couch` | im Browser getestet (1080p und Fire-TV-Auflösung) |
 | Einstellungen (Handy/PC) | `web/admin` | im Browser getestet |
 | Proxmox-Skripte und Installer | `proxmox/`, `server/install.sh` | geschrieben, **noch nicht auf echter Hardware gelaufen** |
-| ESP32-Firmware (Bluepad32) | `firmware/` | wird von GitHub Actions gebaut; Flash-Seite unter acey-yo.github.io/retrohub |
+| ESP32-Firmware (Bluepad32) | `firmware/` | wird von GitHub Actions gebaut; Flash-Seite unter acey-yo.github.io/RetroHub |
 | Fire-TV-App (Kotlin) | `tvapp/` | wird von GitHub Actions gebaut und im Release veröffentlicht |
 
 ## Was du brauchst
@@ -52,7 +52,7 @@ Sofanähe statt am Fire TV.
 In der Shell des Proxmox-Hosts (Weboberfläche → Knoten → *Shell*):
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/Acey-yo/retrohub/main/proxmox/create-lxc.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Acey-yo/RetroHub/main/proxmox/create-lxc.sh)"
 ```
 
 Das Skript fragt Container-ID, Speicher, CPU-Kerne, RAM, Netzwerk und optional einen ROM-Ordner auf
@@ -97,7 +97,7 @@ Fire TV am besten im 5-GHz-WLAN oder per LAN-Adapter.
 
 ### 4. ESP32 flashen
 
-Am Computer in Chrome oder Edge **https://acey-yo.github.io/retrohub/** öffnen, Board wählen,
+Am Computer in Chrome oder Edge **https://acey-yo.github.io/RetroHub/** öffnen, Board wählen,
 *Firmware installieren*. Danach ans LAN stecken – der Empfänger findet RetroHub per Broadcast und
 erscheint unter *Controller*. Details und Selbstbauen: [`firmware/README.md`](firmware/README.md).
 

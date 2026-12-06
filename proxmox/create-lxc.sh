@@ -2,7 +2,7 @@
 # RetroHub – LXC-Container auf dem PROXMOX-HOST anlegen und einrichten.
 #
 # Direkt aus GitHub (in der Proxmox-Shell):
-#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/Acey-yo/retrohub/main/proxmox/create-lxc.sh)"
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/Acey-yo/RetroHub/main/proxmox/create-lxc.sh)"
 #
 # Aus einem ausgecheckten Repository:
 #   bash proxmox/create-lxc.sh
@@ -20,10 +20,10 @@
 #   DISK            Größe Root-Dateisystem in GB (24)
 #   ROMS_HOST_PATH  Host-Ordner mit ROMs, wird nach /srv/retrohub/roms eingebunden (optional)
 #   RENDER_NODE     GPU-Render-Node (/dev/dri/renderD128)
-#   REPO / BRANCH   GitHub-Repository und Branch (Acey-yo/retrohub, main)
+#   REPO / BRANCH   GitHub-Repository und Branch (Acey-yo/RetroHub, main)
 set -euo pipefail
 
-REPO="${REPO:-Acey-yo/retrohub}"
+REPO="${REPO:-Acey-yo/RetroHub}"
 BRANCH="${BRANCH:-main}"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH"
 
