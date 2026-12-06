@@ -184,7 +184,20 @@ public class LauncherActivityTest {
         final LauncherActivity a = c.get();
         final VerticalGridView grid = a.findViewById(R.id.rh_grid);
         waitFor(() -> grid.getAdapter() != null && grid.getAdapter().getItemCount() == TITLES.length, "Bibliothek geladen");
-        waitFor(() -> grid.getChildCount() > 0 && a.getCurrentFocus() != null, "Raster fokussiert");
+        try {
+            waitFor(() -> grid.getChildCount() > 0, "Raster ausgelegt");
+        } catch (AssertionError e) {
+            throw new AssertionError(e.getMessage() + " – Raster " + grid.getWidth() + "x" + grid.getHeight()
+                    + ", Kinder " + grid.getChildCount() + ", Fokus " + a.getCurrentFocus()
+                    + ", Touch " + grid.isInTouchMode(), e);
+        }
+        // Robolectric startet im Touch-Modus, der Fire TV nicht: wie nach dem ersten Tastendruck
+        if (grid.isInTouchMode()) {
+            grid.getChildAt(0).requestFocusFromTouch();
+            idle(100);
+        }
+        waitFor(() -> a.getCurrentFocus() != null && grid.findContainingItemView(a.getCurrentFocus()) != null,
+                "Raster fokussiert");
         return a;
     }
 
