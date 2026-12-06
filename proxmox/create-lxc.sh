@@ -163,7 +163,7 @@ cat <<EOF
 ${c_ok}Fertig – RetroHub läuft in Container $CTID unter $CT_IP.${c_off}
 
   Einstellungen:  http://$CT_IP:8787/admin/
-  Fire-TV-App:    in der Downloader-App   $CT_IP:8787/app   eingeben
+  Fire-TV-App:    in der Downloader-App   $CT_IP:8787/download/retrohub-tv.apk   eingeben
 
   Root-Passwort des Containers: $ROOT_PW
   (notieren oder ändern:  pct exec $CTID -- passwd)

@@ -13,7 +13,7 @@ Voraussetzungen auf dem Fire TV:
 ## Fertige APK
 
 Jedes Release enthält `retrohub-tv.apk`. Der RetroHub-Server lädt sie beim Installieren mit und
-liefert sie unter **`http://<container-ip>:8787/app`** aus – diese kurze Adresse tippst du in der
+liefert sie unter **`http://<container-ip>:8787/download/retrohub-tv.apk`** aus – diese Adresse tippst du in der
 Downloader-App auf dem Fire TV ein. Direkt von GitHub:
 `https://github.com/Acey-yo/RetroHub/releases/latest/download/retrohub-tv.apk`
 
@@ -39,7 +39,7 @@ Die Release-APK ist mit dem Debug-Schlüssel signiert – für eigene Geräte re
    *Apps unbekannter Herkunft* für den Installationsweg erlauben (Entwickleroptionen erscheinen
    nach 7× Tippen auf *Info → Name des Geräts*).
 2. Entweder per ADB vom PC: `adb connect <fire-tv-ip>` und `adb install app-release.apk`
-3. oder mit der App *Downloader*: Adresse `<container-ip>:8787/app` eingeben.
+3. oder mit der App *Downloader*: Adresse `<container-ip>:8787/download/retrohub-tv.apk` eingeben.
 
 ## Bedienung
 

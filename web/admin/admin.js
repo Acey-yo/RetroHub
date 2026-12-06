@@ -351,7 +351,7 @@
   // ------------------------------------------------------------ Stream & Moonlight
   async function viewStream() {
     main.innerHTML = `<section class="section"><h2>Fernseher koppeln</h2>
-        <p class="lead">In Moonlight auf dem Fire TV den Server „${esc(S.settings.general.moonlight_pc_name)}“ auswählen. Moonlight zeigt eine vierstellige PIN – die hier eingeben. Die RetroHub-App bekommst du über die Downloader-App mit der Adresse <code>${esc(location.hostname)}:${esc(location.port || "80")}/app</code>.</p>
+        <p class="lead">In Moonlight auf dem Fire TV den Server „${esc(S.settings.general.moonlight_pc_name)}“ auswählen. Moonlight zeigt eine vierstellige PIN – die hier eingeben. Die RetroHub-App bekommst du über die Downloader-App mit der Adresse <code>${esc(location.hostname)}:${esc(location.port || "80")}/download/retrohub-tv.apk</code>.</p>
         <form class="panel form" id="pairForm">
           <div class="grid2">
             <label class="field"><span>PIN</span><input class="pin" id="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required></label>
@@ -440,7 +440,7 @@
         <div class="panel" style="margin-top:.8rem"><pre class="logs" id="logs">–</pre></div>
       </section>
       <section class="section"><h2>Downloads</h2>
-        <p class="lead">Fire-TV-App: in der Downloader-App auf dem Fire TV <code>${esc(location.hostname)}:${esc(location.port || "80")}/app</code> eingeben.</p>
+        <p class="lead">Fire-TV-App: in der Downloader-App auf dem Fire TV <code>${esc(location.hostname)}:${esc(location.port || "80")}/download/retrohub-tv.apk</code> eingeben.</p>
         <div class="panel" id="dl"><div class="empty-note">Lade …</div></div>
       </section>
       <section class="section"><h2>Aktualisieren</h2>

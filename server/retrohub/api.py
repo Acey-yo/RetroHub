@@ -483,7 +483,7 @@ async def downloads():
             "flasher": _flasher_url()}
 
 
-@app.get("/download/{name}")
+@app.api_route("/download/{name}", methods=["GET", "HEAD"])  # Downloader fragt erst per HEAD
 async def download(name: str):
     p = DOWNLOAD_DIR / name
     if name not in DOWNLOADS or not p.is_file():
@@ -492,12 +492,13 @@ async def download(name: str):
     return FileResponse(p, media_type=media, filename=name)
 
 
-@app.get("/app")
+@app.api_route("/app", methods=["GET", "HEAD"])
 async def app_download():
     """Kurze Adresse für die Downloader-App auf dem Fire TV: <ip>:8787/app"""
     p = DOWNLOAD_DIR / "retrohub-tv.apk"
     if p.is_file():
-        return FileResponse(p, media_type="application/vnd.android.package-archive", filename="retrohub-tv.apk")
+        # Downloader erkennt Dateien am sichersten an einer Adresse, die auf .apk endet
+        return RedirectResponse("/download/retrohub-tv.apk", status_code=302)
     return HTMLResponse(
         "<h1>RetroHub-App noch nicht vorhanden</h1>"
         f"<p>Im Container <code>retrohub-update</code> ausführen oder die APK von "

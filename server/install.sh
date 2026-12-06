@@ -214,7 +214,7 @@ $(printf '\033[1;32m')RetroHub ist installiert.$(printf '\033[0m')
   Einstellungen:   http://$IP:8787/admin/
   Admin-Token:     ${RETROHUB_ADMIN_TOKEN:-(kein Schutz)}
   Couch-Ansicht:   http://$IP:8787/couch/
-  Fire-TV-App:     in der Downloader-App  $IP:8787/app  eingeben
+  Fire-TV-App:     in der Downloader-App  $IP:8787/download/retrohub-tv.apk  eingeben
   ESP32 flashen:   https://${RETROHUB_REPO%%/*}.github.io/${RETROHUB_REPO#*/}/  (Chrome/Edge am PC)
   Sunshine-Web-UI: https://$IP:47990  (Benutzer admin / Passwort in $ENV_FILE)
 
@@ -225,6 +225,6 @@ Nächste Schritte:
   1. ROMs kopieren, dann in den Einstellungen „Bibliothek > Jetzt scannen“.
   2. Moonlight auf dem Fire TV öffnen, Server „RetroHub“ wählen, PIN unter
      „Stream & Moonlight“ eingeben.
-  3. RetroHub-App auf dem Fire TV: Downloader-App, Adresse $IP:8787/app
+  3. RetroHub-App auf dem Fire TV: Downloader-App, Adresse $IP:8787/download/retrohub-tv.apk
   Später aktualisieren:  retrohub-update
 EOF

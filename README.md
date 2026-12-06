@@ -105,7 +105,8 @@ erscheint unter *Controller*. Details und Selbstbauen: [`firmware/README.md`](fi
 
 1. Fire TV: *Einstellungen → Mein Fire TV → Entwickleroptionen → Apps unbekannter Herkunft* für
    die App *Downloader* erlauben (Downloader aus dem Appstore installieren).
-2. In Downloader die Adresse **`<container-ip>:8787/app`** eingeben – die APK wird geladen und
+2. In Downloader (Startseite, Feld *Enter a URL*) die Adresse
+   **`<container-ip>:8787/download/retrohub-tv.apk`** eingeben – die APK wird geladen und
    installiert.
 3. RetroHub starten; die App findet den Server oder fragt nach der Adresse.
 
