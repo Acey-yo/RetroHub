@@ -197,8 +197,9 @@ class Library:
 
     def _gamelist_for(self, system: System, folder: Path) -> dict[str, GamelistEntry]:
         candidates = [folder / "gamelist.xml"]
-        gl_root = self.settings.get("paths", "esde_gamelists")
-        if gl_root:
+        gl_roots = [self.settings.get("paths", "esde_gamelists"),
+                    str(Path(self.settings.get("paths", "roms")).parent / "gamelists")]
+        for gl_root in dict.fromkeys(g for g in gl_roots if g):
             candidates += [Path(gl_root) / folder.name / "gamelist.xml", Path(gl_root) / system.id / "gamelist.xml"]
         merged: dict[str, GamelistEntry] = {}
         for c in candidates:

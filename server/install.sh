@@ -37,7 +37,7 @@ export DEBIAN_FRONTEND=noninteractive
 log "Pakete installieren"
 apt-get update
 apt-get install -y --no-install-recommends \
-  ca-certificates curl git jq unzip dbus-user-session \
+  ca-certificates curl git jq unzip dbus-user-session samba \
   sway swaybg pipewire pipewire-pulse wireplumber \
   mesa-va-drivers mesa-vulkan-drivers libvulkan1 vainfo libgl1-mesa-dri \
   retroarch chromium fonts-dejavu-core \
@@ -62,7 +62,7 @@ loginctl enable-linger "$USER_NAME"
 # ---------------------------------------------------------------- Verzeichnisse
 log "Verzeichnisse anlegen"
 install -d -o "$USER_NAME" -g "$USER_NAME" "$DATA" "$DATA/cores" "$DATA/retroarch" "$DATA/logs" "$DATA/download" \
-  "$SRV" "$SRV/bios" "$SRV/saves"
+  "$SRV" "$SRV/bios" "$SRV/saves" "$SRV/media" "$SRV/gamelists"
 install -d "$SRV/roms"
 # ROM-Ordner nur anlegen, wenn er nicht vom Host eingebunden ist
 if ! mountpoint -q "$SRV/roms"; then
@@ -117,8 +117,46 @@ EOF
     || warn "Sunshine-Zugangsdaten konnten nicht gesetzt werden – im Sunshine-Web-UI (Port 47990) selbst anlegen und unter RetroHub > Stream eintragen."
 fi
 grep -q '^RETROHUB_REPO=' "$ENV_FILE" || echo "RETROHUB_REPO=$RETROHUB_REPO" >> "$ENV_FILE"
+if ! grep -q '^RETROHUB_SMB_PASSWORD=' "$ENV_FILE"; then
+  echo "# Netzwerkordner \\\\<ip>\\retrohub (Benutzer retrohub)" >> "$ENV_FILE"
+  echo "RETROHUB_SMB_PASSWORD=$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)" >> "$ENV_FILE"
+fi
 # shellcheck disable=SC1090
 . "$ENV_FILE"
+
+# ---------------------------------------------------------------- Netzwerkordner (SMB)
+log "Netzwerkordner für ROMs einrichten"
+cat > /etc/samba/smb.conf <<'SMB'
+# RetroHub – wird vom Installer geschrieben
+[global]
+   workgroup = WORKGROUP
+   server string = RetroHub
+   server role = standalone server
+   map to guest = never
+   server min protocol = SMB2
+   disable netbios = yes
+   smb ports = 445
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+   disable spoolss = yes
+   log file = /var/log/samba/log.%m
+   max log size = 1000
+
+[retrohub]
+   comment = RetroHub: roms, bios, media, gamelists, saves
+   path = /srv/retrohub
+   valid users = retrohub
+   read only = no
+   force user = retrohub
+   force group = retrohub
+   create mask = 0664
+   directory mask = 0775
+SMB
+(printf '%s\n%s\n' "$RETROHUB_SMB_PASSWORD" "$RETROHUB_SMB_PASSWORD") | smbpasswd -s -a "$USER_NAME" >/dev/null
+systemctl disable --now nmbd.service >/dev/null 2>&1 || true
+systemctl enable smbd.service >/dev/null 2>&1 || true
+systemctl restart smbd.service || warn "Samba (smbd) startet nicht – Netzwerkordner nicht verfügbar"
 
 # ---------------------------------------------------------------- RetroArch-Cores & Dateien
 log "RetroArch-Cores laden"
@@ -218,11 +256,11 @@ $(printf '\033[1;32m')RetroHub ist installiert.$(printf '\033[0m')
   ESP32 flashen:   https://${RETROHUB_REPO%%/*}.github.io/${RETROHUB_REPO#*/}/  (Chrome/Edge am PC)
   Sunshine-Web-UI: https://$IP:47990  (Benutzer admin / Passwort in $ENV_FILE)
 
-  ROMs nach:       $SRV/roms/<konsole>/   (z. B. n64, snes, psx)
-  BIOS nach:       $SRV/bios/
+  Netzwerkordner:  \\\\$IP\\retrohub   (Benutzer retrohub, Passwort $RETROHUB_SMB_PASSWORD)
+                   darin roms\\<konsole>\\ (z. B. n64, snes, psx) und bios\\
 
 Nächste Schritte:
-  1. ROMs kopieren, dann in den Einstellungen „Bibliothek > Jetzt scannen“.
+  1. ROMs in den Netzwerkordner kopieren, dann „Bibliothek > Jetzt scannen“.
   2. Moonlight auf dem Fire TV öffnen, Server „RetroHub“ wählen, PIN unter
      „Stream & Moonlight“ eingeben.
   3. RetroHub-App auf dem Fire TV: Downloader-App, Adresse $IP:8787/download/retrohub-tv.apk

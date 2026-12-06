@@ -74,13 +74,20 @@ von GitHub, führt den Installer erneut aus und lädt App und Firmware neu.
 
 ### 2. ROMs und BIOS
 
+Der Container stellt einen Netzwerkordner bereit: unter Windows im Explorer
+**`\\<container-ip>\retrohub`** eingeben (Mac: Finder → *Mit Server verbinden* →
+`smb://<container-ip>/retrohub`). Benutzer `retrohub`, das Passwort steht in der Ausgabe des
+Installers und in den Einstellungen unter *Bibliothek*. Darin liegen `roms`, `bios`, `media`,
+`gamelists` und `saves`. Einzelne Spiele lassen sich auch in den Einstellungen hochladen.
+
 Ordnernamen wie bei EmuDeck/ES-DE: `nes`, `snes`, `n64`, `gb`, `gbc`, `gba`, `nds`, `psx`, `psp`,
 `mastersystem`, `megadrive` (oder `genesis`), `gamegear`, `dreamcast`, `pcengine`, `atari2600`,
 `arcade`. Deine EmuDeck-Sammlung passt also direkt. Mehr-Disc-Spiele als `.m3u`, die einzelnen
 `.cue/.bin` werden dann ausgeblendet.
 
-Hast du schon ES-DE-Medien (Cover, Screenshots) und Gamelists, trage die Ordner unter
-*Einstellungen → System* ein – RetroHub übernimmt Cover, Namen und Beschreibungen. Fehlende Cover
+Hast du schon ES-DE-Medien (Cover, Screenshots) und Gamelists, kopiere sie in `media` bzw.
+`gamelists` (aus EmuDeck: `Emulation\tools\downloaded_media` bzw. `ES-DE\gamelists`) – RetroHub
+übernimmt Cover, Namen und Beschreibungen. Fehlende Cover
 lädt *Bibliothek → Fehlende Cover laden* von libretro-thumbnails.
 
 BIOS-Dateien (z. B. `scph5501.bin` für PS1) nach `/srv/retrohub/bios/`. PCSX ReARMed (Standard für

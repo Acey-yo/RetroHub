@@ -182,7 +182,8 @@
 
   // ------------------------------------------------------------ Bibliothek
   async function viewLibrary() {
-    const [systems, status, bios] = await Promise.all([api("/api/systems?all=true"), api("/api/library/status"), api("/api/bios")]);
+    const [systems, status, bios, share] = await Promise.all([api("/api/systems?all=true"), api("/api/library/status"),
+      api("/api/bios"), api("/api/share").catch(() => ({ enabled: false }))]);
     S.systems = systems;
     main.innerHTML = `
       <section class="section"><h2>Bibliothek</h2>
@@ -192,6 +193,16 @@
           <button class="btn" id="covers">Fehlende Cover laden</button>
         </div>
         <div id="coverProgress"></div>
+      </section>
+      <section class="section"><h2>Spiele kopieren</h2>
+        ${share.enabled ? `<p class="lead">Am einfachsten über den Netzwerkordner. Windows: Explorer öffnen und oben in die Adresszeile eingeben, Mac: Finder → Gehe zu → Mit Server verbinden.</p>
+        <div class="panel">
+          <div class="row"><div class="grow"><div class="title">Windows</div><div class="sub"><code>${esc(share.windows)}</code></div></div></div>
+          <div class="row"><div class="grow"><div class="title">Mac / Linux</div><div class="sub"><code>${esc(share.smb)}</code></div></div></div>
+          <div class="row"><div class="grow"><div class="title">Anmeldung</div><div class="sub">Benutzer <code>retrohub</code>, Passwort <code>${esc(share.password)}</code></div></div></div>
+        </div>
+        <p class="lead" style="margin-top:.8rem">Darin: <code>roms\&lt;konsole&gt;</code> für Spiele, <code>bios</code> für BIOS-Dateien, <code>media</code> und <code>gamelists</code> für vorhandene ES-DE-Cover und Beschreibungen. Aus EmuDeck kannst du die Ordner unter <code>Emulation\roms</code> 1:1 nach <code>roms</code> kopieren. Danach unten „Jetzt scannen“.</p>`
+        : `<p class="lead">Netzwerkordner noch nicht eingerichtet – im Container <code>retrohub-update</code> ausführen. Bis dahin: einzelne Spiele weiter unten hochladen.</p>`}
       </section>
       <section class="section"><h2>Konsolen</h2>
         <p class="lead">Konsolen ohne Spiele werden auf dem Fernseher ausgeblendet. Der Core ist der Emulator, den RetroArch verwendet.</p>

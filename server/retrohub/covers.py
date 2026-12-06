@@ -50,11 +50,12 @@ class Covers:
         self.progress = {"done": 0, "total": 0, "found": 0}
 
     def _esde_lookup(self, game: dict, kinds: tuple[str, ...]) -> Path | None:
-        media_root = self.settings.get("paths", "esde_media")
+        media_roots = [self.settings.get("paths", "esde_media"),
+                       str(Path(self.settings.get("paths", "roms")).parent / "media")]
         folder, _, rel = game["rel"].partition("/")
         rel_noext = str(Path(rel).with_suffix(""))
         roots: list[Path] = []
-        if media_root:
+        for media_root in dict.fromkeys(m for m in media_roots if m):
             roots += [Path(media_root) / folder, Path(media_root) / game["system"]]
         rom_folder = Path(game["path"]).parents[len(Path(rel).parts) - 1]
         roots += [rom_folder / "media", rom_folder / "downloaded_media"]

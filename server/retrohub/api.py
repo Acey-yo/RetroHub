@@ -341,6 +341,15 @@ async def upload_cover(gid: str, file: UploadFile = File(...)):
     return {"saved": str(p)}
 
 
+@app.get("/api/share", dependencies=admin)
+async def share(request: Request):
+    """Netzwerkordner (SMB) zum Kopieren von ROMs, BIOS und ES-DE-Medien."""
+    pw = os.environ.get("RETROHUB_SMB_PASSWORD", "")
+    host = request.url.hostname or socket.gethostname()
+    return {"enabled": bool(pw), "windows": f"\\\\{host}\\retrohub", "smb": f"smb://{host}/retrohub",
+            "user": "retrohub", "password": pw}
+
+
 @app.get("/api/bios", dependencies=admin)
 async def bios():
     base = Path(settings.get("paths", "bios"))
