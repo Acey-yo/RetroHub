@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "driver/gpio.h"
+#include "esp_attr.h"
 #include "esp_eth.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -31,6 +32,9 @@ TaskHandle_t g_net_task;
 static EventGroupHandle_t s_events;
 static uint8_t s_mac[6];
 static volatile uint8_t s_link = 0;  // 0 = Ethernet, 1 = WLAN
+// überlebt esp_restart(): Neustartversuche, wenn das Kabel steckt, aber keine IP kommt
+static RTC_NOINIT_ATTR uint32_t s_eth_retry_magic;
+static RTC_NOINIT_ATTR uint32_t s_eth_retry;
 static bool s_wifi_started;
 static bool s_wifi_has_creds;
 static esp_timer_handle_t s_reconnect_timer;
@@ -39,7 +43,13 @@ static esp_timer_handle_t s_reconnect_timer;
 static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
     ARG_UNUSED(arg);
     if (base == ETH_EVENT && id == ETHERNET_EVENT_CONNECTED) {
-        ESP_LOGI(TAG, "Ethernet-Link da, warte auf IP-Adresse (DHCP) …");
+        esp_eth_handle_t eth = *(esp_eth_handle_t*)data;
+        eth_speed_t speed = ETH_SPEED_10M;
+        eth_duplex_t duplex = ETH_DUPLEX_HALF;
+        esp_eth_ioctl(eth, ETH_CMD_G_SPEED, &speed);
+        esp_eth_ioctl(eth, ETH_CMD_G_DUPLEX_MODE, &duplex);
+        ESP_LOGI(TAG, "Ethernet-Link da (%s Mbit/s, %s), warte auf IP-Adresse (DHCP) …",
+                 speed == ETH_SPEED_100M ? "100" : "10", duplex == ETH_DUPLEX_FULL ? "Vollduplex" : "Halbduplex");
         xEventGroupSetBits(s_events, BIT_ETH_LINK);
     } else if (base == ETH_EVENT && id == ETHERNET_EVENT_DISCONNECTED) {
         ESP_LOGW(TAG, "Ethernet-Link weg");
@@ -84,21 +94,15 @@ static void eth_start(void) {
     emac.clock_config.rmii.clock_gpio = EMAC_CLK_IN_GPIO;
     power_pin = 16;
 #endif
-    gpio_config_t io = {.pin_bit_mask = 1ULL << power_pin, .mode = GPIO_MODE_OUTPUT,
-                        .pull_up_en = GPIO_PULLUP_DISABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE};
 #if CONFIG_RH_NET_ETH_OLIMEX
-    // Reihenfolge ist wichtig: Der LAN87xx darf erst Strom bekommen, wenn der ESP32 den 50-MHz-Takt
-    // an GPIO17 liefert – sonst hängt er (Link wird erkannt, aber es fließen keine Daten, kein DHCP).
-    // esp_eth_mac_new_esp32() startet den Takt, danach den PHY sauber aus- und wieder einschalten.
-    gpio_set_level(power_pin, 0);
-    gpio_config(&io);
-    gpio_set_level(power_pin, 0);
+    // Wie in Olimex' ESP-IDF-Beispiel: GPIO12 als PHY-"Reset" an den Treiber geben. esp_eth_mac_new_esp32()
+    // startet den 50-MHz-Takt, esp_eth_driver_install() schaltet den PHY danach per GPIO12 aus und wieder ein.
+    phy_cfg.reset_gpio_num = power_pin;
     esp_eth_mac_t* mac = esp_eth_mac_new_esp32(&emac, &mac_cfg);
-    vTaskDelay(pdMS_TO_TICKS(50));
-    gpio_set_level(power_pin, 1);
-    vTaskDelay(pdMS_TO_TICKS(50));
 #else
     // WT32-ETH01: der Pin schaltet den externen Oszillator – der Takt muss vor dem EMAC laufen
+    gpio_config_t io = {.pin_bit_mask = 1ULL << power_pin, .mode = GPIO_MODE_OUTPUT,
+                        .pull_up_en = GPIO_PULLUP_DISABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE};
     gpio_config(&io);
     gpio_set_level(power_pin, 1);
     vTaskDelay(pdMS_TO_TICKS(20));
@@ -241,12 +245,25 @@ static void net_task(void* arg) {
     if (!(b & BIT_GOT_IP))
         wifi_start(false);
 #endif
-    while (!(xEventGroupWaitBits(s_events, BIT_GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(15000)) & BIT_GOT_IP)) {
-        if (xEventGroupGetBits(s_events) & BIT_ETH_LINK)
-            ESP_LOGW(TAG, "Kabel erkannt, aber seit 15 s keine IP-Adresse – DHCP im Router prüfen");
-        else
+    int link_no_ip_s = 0;
+    while (!(xEventGroupWaitBits(s_events, BIT_GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(5000)) & BIT_GOT_IP)) {
+        if (!(xEventGroupGetBits(s_events) & BIT_ETH_LINK)) {
+            link_no_ip_s = 0;
             ESP_LOGW(TAG, "Noch keine Netzwerkverbindung – LAN-Kabel stecken (oder WLAN einrichten)");
+            continue;
+        }
+        link_no_ip_s += 5;
+        ESP_LOGW(TAG, "Kabel erkannt, aber seit %d s keine IP-Adresse", link_no_ip_s);
+#if !CONFIG_RH_NET_WIFI
+        if (link_no_ip_s >= 20 && s_eth_retry < 3 && !rh_ota_pending_verify()) {
+            s_eth_retry++;
+            ESP_LOGW(TAG, "Netzwerkchip wird neu gestartet (Versuch %u von 3)", (unsigned)s_eth_retry);
+            vTaskDelay(pdMS_TO_TICKS(200));
+            esp_restart();
+        }
+#endif
     }
+    s_eth_retry = 0;
 
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     int yes = 1;
@@ -467,6 +484,10 @@ static void net_task(void* arg) {
 }
 
 void rh_net_start(void) {
+    if (esp_reset_reason() != ESP_RST_SW || s_eth_retry_magic != 0x52484E54) {
+        s_eth_retry_magic = 0x52484E54;
+        s_eth_retry = 0;
+    }
     s_events = xEventGroupCreate();
     esp_read_mac(s_mac, ESP_MAC_WIFI_STA);
     ESP_ERROR_CHECK(esp_netif_init());
