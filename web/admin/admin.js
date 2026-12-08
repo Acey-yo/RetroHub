@@ -310,7 +310,8 @@
     }
     const verdict = e.rtt_median <= 6 && e.rtt_max <= 20 ? "sehr gut"
       : e.rtt_median <= 15 && e.rtt_max <= 60 ? "in Ordnung" : "spürbar – siehe Hinweis unten";
-    return `Funk-Laufzeit hin und zurück: Mittel ${e.rtt_median} ms, Spitze ${e.rtt_max} ms`
+    const label = e.link === "ethernet" || e.link === "Ethernet" ? "Laufzeit zum Server (Kabel)" : "Funk-Laufzeit";
+    return `${label} hin und zurück: Mittel ${e.rtt_median} ms, Spitze ${e.rtt_max} ms`
       + `${e.rtt_loss ? `, ${e.rtt_loss} % verloren` : ""} – ${verdict}`;
   }
 

@@ -94,15 +94,21 @@ static void eth_start(void) {
     emac.clock_config.rmii.clock_gpio = EMAC_CLK_IN_GPIO;
     power_pin = 16;
 #endif
-#if CONFIG_RH_NET_ETH_OLIMEX
-    // Wie in Olimex' ESP-IDF-Beispiel: GPIO12 als PHY-"Reset" an den Treiber geben. esp_eth_mac_new_esp32()
-    // startet den 50-MHz-Takt, esp_eth_driver_install() schaltet den PHY danach per GPIO12 aus und wieder ein.
-    phy_cfg.reset_gpio_num = power_pin;
-    esp_eth_mac_t* mac = esp_eth_mac_new_esp32(&emac, &mac_cfg);
-#else
-    // WT32-ETH01: der Pin schaltet den externen Oszillator – der Takt muss vor dem EMAC laufen
     gpio_config_t io = {.pin_bit_mask = 1ULL << power_pin, .mode = GPIO_MODE_OUTPUT,
                         .pull_up_en = GPIO_PULLUP_DISABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE};
+#if CONFIG_RH_NET_ETH_OLIMEX
+    // Reihenfolge ist wichtig (auf echter Hardware geprüft): Der LAN87xx darf erst Strom bekommen, wenn der
+    // ESP32 den 50-MHz-Takt an GPIO17 liefert – sonst wird das Kabel erkannt, aber es fließen keine Daten.
+    // esp_eth_mac_new_esp32() startet den Takt, danach den PHY einschalten.
+    gpio_set_level(power_pin, 0);
+    gpio_config(&io);
+    gpio_set_level(power_pin, 0);
+    esp_eth_mac_t* mac = esp_eth_mac_new_esp32(&emac, &mac_cfg);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    gpio_set_level(power_pin, 1);
+    vTaskDelay(pdMS_TO_TICKS(50));
+#else
+    // WT32-ETH01: der Pin schaltet den externen Oszillator – der Takt muss vor dem EMAC laufen
     gpio_config(&io);
     gpio_set_level(power_pin, 1);
     vTaskDelay(pdMS_TO_TICKS(20));
@@ -247,6 +253,12 @@ static void net_task(void* arg) {
 #endif
     int link_no_ip_s = 0;
     while (!(xEventGroupWaitBits(s_events, BIT_GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(5000)) & BIT_GOT_IP)) {
+        if (rh_ota_pending_verify() && esp_timer_get_time() / 1000 > 180000) {
+            // frisch per Update eingespielt, aber kein Netz: Neustart → Bootloader nimmt die alte Firmware
+            ESP_LOGE(TAG, "Neue Firmware kommt nicht ins Netz – zurück zur vorherigen");
+            vTaskDelay(pdMS_TO_TICKS(200));
+            esp_restart();
+        }
         if (!(xEventGroupGetBits(s_events) & BIT_ETH_LINK)) {
             link_no_ip_s = 0;
             ESP_LOGW(TAG, "Noch keine Netzwerkverbindung – LAN-Kabel stecken (oder WLAN einrichten)");
