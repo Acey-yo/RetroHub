@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import arcade
 from .systems import BY_FOLDER, BY_ID, SYSTEMS, System
 
 log = logging.getLogger("retrohub.library")
@@ -93,11 +94,28 @@ def _obvious_number(stem: str) -> bool:
     return bool(p) and bool(re.match(r"^\s*[\[(#]?0\d{3,4}", p))
 
 
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])")
+
+
+_GENERIC_DIRS = {"usa", "us", "europe", "eu", "eur", "japan", "jp", "jpn", "germany", "de", "ger", "world", "pal",
+                 "ntsc", "games", "game", "roms", "rom", "spiele", "disc", "discs", "cd", "cds", "multi", "multidisc",
+                 "hacks", "hack", "homebrew", "translations", "translated", "unlicensed", "beta", "demos", "misc",
+                 "other", "new", "neu", "favorites", "favoriten", "chd", "iso", "bin", "cue", "m3u", "pbp"}
+
+
+def _game_folder(name: str) -> bool:
+    """Ist der Ordner nach einem Spiel benannt (und nicht 'USA', 'Disc' oder 'A')?"""
+    key = re.sub(r"[^a-z0-9]+", " ", _TAG_RE.sub("", name).lower()).strip()
+    return len(key) > 3 and key not in _GENERIC_DIRS and not key.isdigit()
+
+
 def clean_title(stem: str) -> tuple[str, list[str]]:
     """'Super Mario 64 (USA) [!]' -> ('Super Mario 64', ['USA', '!'])"""
     tags = [t.strip() for t in _TAG_RE.findall(stem)]
     title = _TAG_RE.sub("", stem).strip()
     title = re.sub(r"\s{2,}", " ", title).replace("_", " ").strip(" -")
+    if title and not re.search(r"[\s.-]", title) and len(title) > 4:
+        title = _CAMEL.sub(" ", title)  # SuperMarioWorld -> Super Mario World
     # "Legend of Zelda, The" -> "The Legend of Zelda"
     m = re.match(r"^(.*), (The|A|An|Der|Die|Das)( - .*)?$", title)
     if m:
@@ -258,11 +276,18 @@ class Library:
                     gamelist = self._gamelist_for(system, folder)
                     files = find_rom_files(system, folder)
                     numbered = numbered_set([f.stem for f in files])
+                    per_dir: dict[Path, int] = {}
+                    for f in files:
+                        per_dir[f.parent] = per_dir.get(f.parent, 0) + 1
                     for f in files:
                         rel = f.relative_to(folder).as_posix()
                         gid = game_id(sys_id, f"{folder.name}/{rel}")
                         seen.add(gid)
                         name = strip_number_prefix(f.stem) if numbered or _obvious_number(f.stem) else f.stem
+                        if system.id == "arcade":
+                            name = arcade.full_name(f.stem) or name   # sf2 -> Street Fighter II …
+                        elif f.parent != folder and per_dir[f.parent] == 1 and _game_folder(f.parent.name):
+                            name = f.parent.name   # psx/Final Fantasy VII/FF7_CD1.cue -> Ordnername
                         title, tags = clean_title(name)
                         meta = gamelist.get(rel, GamelistEntry())
                         if meta.name:

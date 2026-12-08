@@ -227,10 +227,13 @@
         </div>
       </section>
       <section class="section"><h2>Cover ersetzen</h2>
+        <p class="lead">Für jedes Spiel kannst du aus den passenden Bildern von libretro-thumbnails wählen oder ein eigenes hochladen.</p>
         <div class="panel form">
           <label class="field"><span>Spiel suchen</span><input id="gq" placeholder="z. B. Zelda"></label>
           <div id="gres"></div>
         </div>
+        <div class="actions" style="margin-top:.8rem"><button class="btn" id="missingBtn">Spiele ohne Cover anzeigen</button></div>
+        <div id="missingList"></div>
       </section>
       <section class="section"><h2>BIOS-Dateien</h2>
         <p class="lead">Gehören in <code>${esc(S.settings.paths.bios)}</code>. Du musst sie selbst von deiner eigenen Konsole sichern.</p>
@@ -248,6 +251,7 @@
     document.getElementById("upBtn").onclick = uploadRom;
     let t;
     document.getElementById("gq").oninput = (e) => { clearTimeout(t); t = setTimeout(() => searchGames(e.target.value), 300); };
+    document.getElementById("missingBtn").onclick = (e) => run(e.target, showMissing);
     if (status.covers.running) pollCovers();
   }
 
@@ -284,21 +288,69 @@
     xhr.send(fd);
   }
 
+  function coverRow(g, rel) {
+    return `<div class="cover-row" data-gid="${esc(g.id)}"><div class="row">
+        <img src="/api/games/${g.id}/cover?w=96&t=${Date.now()}" alt="" class="cover-thumb" onerror="this.style.visibility='hidden'">
+        <div class="grow"><div class="title">${esc(g.title)}</div><div class="sub">${esc(g.system)}, ${esc(rel || g.rel || "")}</div></div>
+        <button class="btn small" data-act="suggest">Vorschläge</button>
+        <label class="btn small">Eigenes Bild<input type="file" accept="image/*" data-act="upload" hidden></label></div>
+        <div class="picker" hidden></div></div>`;
+  }
+
+  function wireCoverRows(box, onDone) {
+    box.querySelectorAll(".cover-row").forEach((row) => {
+      const gid = row.dataset.gid;
+      row.querySelector('[data-act="suggest"]').onclick = () => openPicker(row, gid, null, onDone);
+      row.querySelector('[data-act="upload"]').onchange = async (e) => {
+        const fd = new FormData();
+        fd.append("file", e.target.files[0]);
+        await run(null, () => api(`/api/games/${gid}/cover`, { method: "POST", body: fd }), "Cover gespeichert.");
+        onDone(row);
+      };
+    });
+  }
+
+  // Bilder von libretro-thumbnails zur Auswahl; Klick übernimmt das Bild als Cover
+  async function openPicker(row, gid, query, onDone) {
+    const box = row.querySelector(".picker");
+    box.hidden = false;
+    box.innerHTML = `<div class="empty-note">Suche passende Bilder …</div>`;
+    let res;
+    try {
+      res = await api(`/api/games/${gid}/cover/suggest${query ? `?q=${encodeURIComponent(query)}` : ""}`);
+    } catch (e) { box.innerHTML = `<div class="empty-note">${esc(e.message)}</div>`; return; }
+    const tok = token ? `&token=${encodeURIComponent(token)}` : "";
+    const items = res.items || [];
+    box.innerHTML = `<label class="field"><span>Anders suchen</span><input value="${esc(query || res.query || "")}" data-act="q"></label>
+      ${items.length ? `<div class="pick-grid">${items.map((it, i) => `<button class="pick" data-i="${i}" title="${esc(it.name)}">
+          <img loading="lazy" alt="" src="/api/covers/preview?system=${encodeURIComponent(res.system || "")}&kind=${it.kind}&name=${encodeURIComponent(it.name)}${tok}" onerror="this.closest('.pick').hidden=true">
+          <span>${esc(it.name)}${it.kind === "Named_Titles" ? " (Titelbild)" : ""}</span></button>`).join("")}</div>`
+        : `<div class="empty-note">Nichts Passendes gefunden – anderen Suchbegriff probieren oder ein eigenes Bild hochladen.</div>`}`;
+    const q = box.querySelector('[data-act="q"]');
+    q.onkeydown = (e) => { if (e.key === "Enter") openPicker(row, gid, q.value.trim(), onDone); };
+    box.querySelectorAll(".pick").forEach((b) => b.onclick = async () => {
+      const it = items[Number(b.dataset.i)];
+      await run(b, () => post(`/api/games/${gid}/cover/pick`, { kind: it.kind, name: it.name }), "Cover übernommen.");
+      onDone(row);
+    });
+  }
+
+  async function showMissing() {
+    const box = document.getElementById("missingList");
+    const list = await api("/api/covers/missing");
+    if (!list.length) { box.innerHTML = `<div class="empty-note">Alle Spiele haben ein Cover.</div>`; return; }
+    const shown = list.slice(0, 150);
+    box.innerHTML = `<p class="lead" style="margin-top:.8rem">${list.length} Spiele ohne Cover${list.length > shown.length ? ` (die ersten ${shown.length})` : ""}.</p>
+      <div class="panel">${shown.map((g) => coverRow(g, g.rel)).join("")}</div>`;
+    wireCoverRows(box, (row) => row.remove());
+  }
+
   async function searchGames(q) {
     const box = document.getElementById("gres");
     if (!q || q.length < 2) { box.innerHTML = ""; return; }
     const games = await api(`/api/games?q=${encodeURIComponent(q)}`);
-    box.innerHTML = games.slice(0, 20).map((g) => `<div class="row">
-        <img src="/api/games/${g.id}/cover?t=${Date.now()}" alt="" style="width:2.6rem;height:3.4rem;object-fit:cover;border-radius:3px;background:#e3e5ea" onerror="this.style.visibility='hidden'">
-        <div class="grow"><div class="title">${esc(g.title)}</div><div class="sub">${esc(g.system)}, ${esc(g.rel)}</div></div>
-        <label class="btn small">Cover wählen<input type="file" accept="image/*" data-cover="${g.id}" hidden></label></div>`).join("")
-      || `<div class="empty-note">Nichts gefunden.</div>`;
-    box.querySelectorAll("[data-cover]").forEach((inp) => inp.onchange = async () => {
-      const fd = new FormData();
-      fd.append("file", inp.files[0]);
-      await run(null, () => api(`/api/games/${inp.dataset.cover}/cover`, { method: "POST", body: fd }), "Cover gespeichert.");
-      searchGames(q);
-    });
+    box.innerHTML = games.slice(0, 20).map((g) => coverRow(g, g.rel)).join("") || `<div class="empty-note">Nichts gefunden.</div>`;
+    wireCoverRows(box, () => searchGames(q));
   }
 
   // ------------------------------------------------------------ Controller

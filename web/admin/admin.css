@@ -227,3 +227,14 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 
 .progress { height: .4rem; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: .5rem; }
 .progress i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s ease; }
+
+/* Cover von Hand wählen */
+.cover-thumb { width: 2.6rem; height: 3.4rem; object-fit: cover; border-radius: 3px; background: #e3e5ea; flex: none; }
+.cover-row + .cover-row { border-top: 1px solid var(--line, #e3e5ea); }
+.picker { padding: .2rem .9rem 1rem; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: .7rem; margin-top: .7rem; }
+.pick { display: flex; flex-direction: column; gap: .35rem; padding: .4rem; border: 1px solid var(--line, #e3e5ea);
+  border-radius: 8px; background: none; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.pick:hover, .pick:focus-visible { border-color: var(--accent, #5b4bd6); outline: none; }
+.pick img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; background: #f1f2f5; border-radius: 4px; }
+.pick span { font-size: .75rem; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }

@@ -492,6 +492,40 @@ async def upload_cover(gid: str, file: UploadFile = File(...)):
     return {"saved": str(p)}
 
 
+class CoverPickBody(BaseModel):
+    kind: str = "Named_Boxarts"
+    name: str
+
+
+@app.get("/api/covers/missing", dependencies=admin)
+async def covers_missing():
+    """Spiele ohne Cover – zum gezielten Nachbessern in den Einstellungen."""
+    return await asyncio.to_thread(covers.missing)
+
+
+@app.get("/api/games/{gid}/cover/suggest", dependencies=admin)
+async def cover_suggest(gid: str, q: str | None = None):
+    _game_or_404(gid)
+    return await covers.suggest(gid, (q or "").strip() or None)
+
+
+@app.get("/api/covers/preview", dependencies=admin)
+async def cover_preview(system: str, kind: str, name: str):
+    p = await covers.preview(system, kind, name)
+    if not p:
+        raise HTTPException(404, "Bild nicht gefunden")
+    return await _image_response(p, 240, True)
+
+
+@app.post("/api/games/{gid}/cover/pick", dependencies=admin)
+async def cover_pick(gid: str, body: CoverPickBody):
+    _game_or_404(gid)
+    if not await covers.pick(gid, body.kind, body.name):
+        raise HTTPException(502, "Bild konnte nicht geladen werden")
+    events.publish({"type": "covers", "game": gid})
+    return {"ok": True}
+
+
 @app.get("/api/share", dependencies=admin)
 async def share(request: Request):
     """Netzwerkordner (SMB) zum Kopieren von ROMs, BIOS und ES-DE-Medien."""

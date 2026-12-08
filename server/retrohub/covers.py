@@ -66,15 +66,25 @@ _REGION_ALIASES = {"e": "europe", "eu": "europe", "eur": "europe", "u": "usa", "
                    "jp": "japan", "jpn": "japan", "g": "germany", "ger": "germany", "de": "germany", "w": "world"}
 
 
+_ROMAN = {"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10",
+          "xi": "11", "xii": "12", "xiii": "13", "xiv": "14", "xv": "15", "xvi": "16"}
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])")
+
+
 def base_key(name: str) -> str:
-    """Grundtitel zum Vergleichen: ohne Nummer, Tags, Artikel, Akzente und Satzzeichen."""
+    """Grundtitel zum Vergleichen: ohne Nummer, Tags, Artikel, Akzente und Satzzeichen;
+    römische Zahlen als Ziffern (Final Fantasy VII = Final Fantasy 7)."""
     n = strip_number_prefix(name)
-    n = _TAGS.sub("", n).replace("_", " ")
+    n = _TAGS.sub("", n).strip()
+    if n and not re.search(r"[\s_.-]", n):
+        n = _CAMEL.sub(" ", n)  # SuperMarioWorld -> Super Mario World
+    n = n.replace("_", " ")
     n = unicodedata.normalize("NFKD", n).encode("ascii", "ignore").decode().lower().replace("&", " and ")
     m = _ARTICLE_END.match(n.strip())
     if m:
         n = f"{m.group(2)} {m.group(1)}{m.group(3) or ''}"
     n = re.sub(r"[^a-z0-9]+", " ", n).strip()
+    n = " ".join(_ROMAN.get(w, w) for w in n.split())
     return re.sub(r"^(the|a|an) ", "", n)
 
 
@@ -97,8 +107,13 @@ class ThumbIndex:
     def __init__(self, names: list[str]):
         self.names = set(names)
         self.by_key: dict[str, list[str]] = {}
+        self.by_main: dict[str, set[str]] = {}   # Haupttitel ohne Untertitel -> volle Schlüssel
         for n in names:
-            self.by_key.setdefault(base_key(n), []).append(n)
+            k = base_key(n)
+            self.by_key.setdefault(k, []).append(n)
+            main = _TAGS.sub("", n).split(" - ")[0]
+            if main != _TAGS.sub("", n):
+                self.by_main.setdefault(base_key(main), set()).add(k)
         self.keys = list(self.by_key)
 
     def match(self, stem: str) -> str | None:
@@ -108,7 +123,7 @@ class ThumbIndex:
         key = base_key(stem)
         if not key:
             return None
-        cands = self.by_key.get(key)
+        cands = self.by_key.get(key) or self._by_main_title(key)
         if not cands:
             # kleine Abweichungen ("Castlevania Aria of Sorrow" / "Castlevania - Aria of Sorrow"),
             # Fortsetzungsnummern müssen passen
@@ -140,6 +155,72 @@ class ThumbIndex:
             return sc - len(n) * 0.1
 
         return max(cands, key=score)
+
+
+    def _by_main_title(self, key: str) -> list[str] | None:
+        """"Crash Bandicoot 2" -> "Crash Bandicoot 2 - Cortex Strikes Back": nur wenn eindeutig."""
+        full = self.by_main.get(key)
+        if not full or len(key.split()) < 2:
+            return None
+        if len(full) > 1:
+            # japanische Sonderausgaben zählen nicht, wenn es eine westliche gibt
+            western = {k for k in full if any(_region_rank(n) for n in self.by_key[k])}
+            if len(western) == 1 or (western and _digits(key)):
+                full = {max(western, key=lambda k: max(_region_rank(n) for n in self.by_key[k]))}
+            else:
+                return None
+        return self.by_key[next(iter(full))]
+
+    def suggest(self, query: str, limit: int = 12) -> list[str]:
+        """Ähnlichste Bildnamen zu einem Suchbegriff – für die Auswahl von Hand."""
+        key = base_key(query)
+        if not key:
+            return []
+        words = set(key.split())
+        scored: dict[str, float] = {}
+        digits = _digits(key)
+        for k in difflib.get_close_matches(key, self.keys, n=40, cutoff=0.45):
+            scored[k] = difflib.SequenceMatcher(None, key, k).ratio() - (0 if _digits(k) == digits else 0.2)
+        strong = {w for w in words if len(w) >= 3 and not w.isdigit()} - _FILLER_WORDS
+        for k in self.keys:
+            kw = set(k.split())
+            if words <= kw:
+                sc = 0.7 + 0.3 * len(words) / max(len(kw), 1) + (0.15 if _digits(k) == digits else 0)
+            elif strong and strong & kw:
+                # "Zelda3" findet alle Zelda-Spiele
+                sc = 0.45 + 0.35 * len(strong & kw) / len(strong) + 0.1 * len(strong & kw) / len(kw)
+            else:
+                continue
+            scored[k] = max(scored.get(k, 0), sc)
+        out: list[str] = []
+        for k in sorted(scored, key=lambda x: (-scored[x], len(x)))[:limit]:
+            out += sorted(self.by_key[k], key=lambda n: (-_region_rank(n), len(n)))[:2]
+        return out[:limit]
+
+
+def _region_rank(name: str) -> int:
+    tags = _tag_words(name)
+    for i, r in enumerate(_REGION_ORDER):
+        if r in tags:
+            return len(_REGION_ORDER) - i
+    return 0
+
+
+def candidate_names(game: dict) -> list[str]:
+    """Namen, unter denen das Spiel bei libretro-thumbnails stehen könnte: Dateiname, voller
+    Arcade-Name, Titel (z. B. aus gamelist.xml) und der Ordner, wenn das Spiel in einem Unterordner liegt."""
+    from . import arcade
+    rel = Path(game["rel"])
+    names = [rel.stem]
+    if game["system"] == "arcade":
+        full = arcade.full_name(rel.stem)
+        if full:
+            names.insert(0, full)
+    if game.get("title"):
+        names.append(game["title"])
+    if len(rel.parts) > 2:  # <konsole>/<Spielordner>/<datei>
+        names.append(rel.parts[-2])
+    return list(dict.fromkeys(n for n in names if n))
 
 
 class Covers:
@@ -305,7 +386,7 @@ class Covers:
             self.progress = {"done": 0, "total": len(todo), "found": 0}
             if not todo:
                 return self.progress
-            kinds = ("Named_Boxarts", "Named_Snaps") if include_snaps else ("Named_Boxarts",)
+            kinds = ("Named_Boxarts", "Named_Titles", "Named_Snaps") if include_snaps else ("Named_Boxarts", "Named_Titles")
             async with httpx.AsyncClient(timeout=30, follow_redirects=True,
                                          headers={"User-Agent": "RetroHub"}) as client:
                 indexes: dict[tuple[str, str], ThumbIndex | None] = {}
@@ -317,14 +398,18 @@ class Covers:
                 async def one(g: dict) -> None:
                     async with sem:
                         repo = BY_ID[g["system"]].thumbs
-                        stem = Path(g["rel"]).stem
+                        names = candidate_names(g)
                         found = False
                         if self.cover_path(g) is None:
-                            found = await self._fetch(client, repo, "Named_Boxarts", stem,
-                                                      indexes.get((repo, "Named_Boxarts")), COVER_DIR / f"{g['id']}.png")
+                            # erst die Hülle, sonst das Titelbild – besser als gar nichts
+                            for kind in ("Named_Boxarts", "Named_Titles"):
+                                found = await self._fetch_any(client, repo, kind, names, indexes.get((repo, kind)),
+                                                              COVER_DIR / f"{g['id']}.png")
+                                if found:
+                                    break
                         if include_snaps and self.snap_path(g) is None:
-                            await self._fetch(client, repo, "Named_Snaps", stem,
-                                              indexes.get((repo, "Named_Snaps")), SNAP_DIR / f"{g['id']}.png")
+                            await self._fetch_any(client, repo, "Named_Snaps", names,
+                                                  indexes.get((repo, "Named_Snaps")), SNAP_DIR / f"{g['id']}.png")
                         self.progress["done"] += 1
                         if found:
                             self.progress["found"] += 1
@@ -382,6 +467,75 @@ class Covers:
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             log.debug("Bildliste GitHub %s/%s: %s", repo, kind, exc)
             return []
+
+    async def _fetch_any(self, client: httpx.AsyncClient, repo: str, kind: str, names: list[str],
+                         index: ThumbIndex | None, dest: Path) -> bool:
+        for name in names:
+            if await self._fetch(client, repo, kind, name, index, dest):
+                return True
+        return False
+
+    # ---------- Auswahl von Hand ----------
+    def missing(self) -> list[dict]:
+        """Spiele ohne Cover (für die Liste in den Einstellungen)."""
+        out = []
+        for g in self.library.games():
+            full = self.library.get(g["id"])
+            if full and self.cover_path(full) is None:
+                out.append({"id": g["id"], "title": g["title"], "system": g["system"], "rel": full["rel"]})
+        return out
+
+    async def suggest(self, gid: str, query: str | None = None) -> dict:
+        g = self.library.get(gid)
+        if not g:
+            return {"items": []}
+        repo = BY_ID[g["system"]].thumbs
+        if not repo:
+            return {"items": []}
+        names = [query] if query else candidate_names(g)
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers={"User-Agent": "RetroHub"}) as client:
+            items: list[dict] = []
+            for kind in ("Named_Boxarts", "Named_Titles"):
+                index = await self._load_index(client, repo, kind)
+                if index is None:
+                    continue
+                seen: list[str] = []
+                for n in names:
+                    for hit in await asyncio.to_thread(index.suggest, n, 12):
+                        if hit not in seen:
+                            seen.append(hit)
+                items += [{"kind": kind, "name": n} for n in seen[:12]]
+                if kind == "Named_Boxarts" and len(seen) >= 4:
+                    break
+        return {"repo": repo, "system": g["system"], "query": names[0], "items": items[:16]}
+
+    async def preview(self, system: str, kind: str, name: str) -> Path | None:
+        repo = BY_ID[system].thumbs if system in BY_ID else ""
+        if not repo or kind not in ("Named_Boxarts", "Named_Titles", "Named_Snaps"):
+            return None
+        import hashlib
+        dest = THUMB_DIR / "preview" / (hashlib.sha1(f"{repo}/{kind}/{name}".encode()).hexdigest() + ".png")
+        if dest.is_file():
+            return dest
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers={"User-Agent": "RetroHub"}) as client:
+            ok = await self._download(client, repo, kind, name, dest)
+        return dest if ok else None
+
+    async def pick(self, gid: str, kind: str, name: str) -> bool:
+        g = self.library.get(gid)
+        if not g:
+            return False
+        src = await self.preview(g["system"], kind, name)
+        if not src:
+            return False
+        dest = UPLOAD_DIR / f"{gid}.png"
+        for old in UPLOAD_DIR.glob(f"{gid}.*"):
+            old.unlink(missing_ok=True)
+        dest.write_bytes(src.read_bytes())
+        self.library.set_cover(gid, str(dest))
+        self.invalidate()
+        return True
 
     async def _fetch(self, client: httpx.AsyncClient, repo: str, kind: str, stem: str,
                      index: ThumbIndex | None, dest: Path) -> bool:
