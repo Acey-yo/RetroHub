@@ -39,7 +39,7 @@ static esp_timer_handle_t s_reconnect_timer;
 static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
     ARG_UNUSED(arg);
     if (base == ETH_EVENT && id == ETHERNET_EVENT_CONNECTED) {
-        ESP_LOGI(TAG, "Ethernet-Link da");
+        ESP_LOGI(TAG, "Ethernet-Link da, warte auf IP-Adresse (DHCP) …");
         xEventGroupSetBits(s_events, BIT_ETH_LINK);
     } else if (base == ETH_EVENT && id == ETHERNET_EVENT_DISCONNECTED) {
         ESP_LOGW(TAG, "Ethernet-Link weg");
@@ -84,12 +84,30 @@ static void eth_start(void) {
     emac.clock_config.rmii.clock_gpio = EMAC_CLK_IN_GPIO;
     power_pin = 16;
 #endif
-    gpio_reset_pin(power_pin);
-    gpio_set_direction(power_pin, GPIO_MODE_OUTPUT);
+    gpio_config_t io = {.pin_bit_mask = 1ULL << power_pin, .mode = GPIO_MODE_OUTPUT,
+                        .pull_up_en = GPIO_PULLUP_DISABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE};
+#if CONFIG_RH_NET_ETH_OLIMEX
+    // Reihenfolge ist wichtig: Der LAN87xx darf erst Strom bekommen, wenn der ESP32 den 50-MHz-Takt
+    // an GPIO17 liefert – sonst hängt er (Link wird erkannt, aber es fließen keine Daten, kein DHCP).
+    // esp_eth_mac_new_esp32() startet den Takt, danach den PHY sauber aus- und wieder einschalten.
+    gpio_set_level(power_pin, 0);
+    gpio_config(&io);
+    gpio_set_level(power_pin, 0);
+    esp_eth_mac_t* mac = esp_eth_mac_new_esp32(&emac, &mac_cfg);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    gpio_set_level(power_pin, 1);
+    vTaskDelay(pdMS_TO_TICKS(50));
+#else
+    // WT32-ETH01: der Pin schaltet den externen Oszillator – der Takt muss vor dem EMAC laufen
+    gpio_config(&io);
     gpio_set_level(power_pin, 1);
     vTaskDelay(pdMS_TO_TICKS(20));
-
     esp_eth_mac_t* mac = esp_eth_mac_new_esp32(&emac, &mac_cfg);
+#endif
+    if (!mac) {
+        ESP_LOGE(TAG, "Ethernet-MAC konnte nicht starten");
+        return;
+    }
     esp_eth_phy_t* phy = esp_eth_phy_new_lan87xx(&phy_cfg);
     esp_eth_config_t cfg = ETH_DEFAULT_CONFIG(mac, phy);
     esp_eth_handle_t eth = NULL;
@@ -223,7 +241,12 @@ static void net_task(void* arg) {
     if (!(b & BIT_GOT_IP))
         wifi_start(false);
 #endif
-    xEventGroupWaitBits(s_events, BIT_GOT_IP, pdFALSE, pdTRUE, portMAX_DELAY);
+    while (!(xEventGroupWaitBits(s_events, BIT_GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(15000)) & BIT_GOT_IP)) {
+        if (xEventGroupGetBits(s_events) & BIT_ETH_LINK)
+            ESP_LOGW(TAG, "Kabel erkannt, aber seit 15 s keine IP-Adresse – DHCP im Router prüfen");
+        else
+            ESP_LOGW(TAG, "Noch keine Netzwerkverbindung – LAN-Kabel stecken (oder WLAN einrichten)");
+    }
 
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     int yes = 1;

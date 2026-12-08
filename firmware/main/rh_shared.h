@@ -9,7 +9,7 @@
 
 #define RH_FW_MAJOR 1
 #define RH_FW_MINOR 3
-#define RH_FW_PATCH 0
+#define RH_FW_PATCH 1
 
 #define RH_MAX_CTRL CONFIG_BLUEPAD32_MAX_DEVICES
 
