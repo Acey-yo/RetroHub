@@ -51,6 +51,11 @@ jobs:
           name: tvapp-screenshots
           path: tvapp/build/moonlight/app/build/screenshots/
           if-no-files-found: ignore
+      - name: Bildschirmfotos ins Protokoll (nur manuelle Läufe)
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: |
+          cd tvapp/build/moonlight/app/build/screenshots 2>/dev/null || exit 0
+          for f in *.jpg; do echo "SHOT ${f%.jpg} $(base64 -w0 "$f")"; done
 
   firmware:
     runs-on: ubuntu-latest

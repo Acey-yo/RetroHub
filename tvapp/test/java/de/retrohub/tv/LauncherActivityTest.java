@@ -463,9 +463,12 @@ public class LauncherActivityTest {
         assertEquals(ControllersActivity.PAGE_REMAP, a.page());
         View cross = detail.findViewWithTag("map_a");
         assertEquals("✕ Kreuz", ((TextView) ((ViewGroup) cross).getChildAt(0)).getText().toString());
-        cross.requestFocus();
-        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT));
-        assertEquals("‹  ○ Kreis  ›", ((TextView) cross.findViewWithTag("value")).getText().toString());
+        boolean crossFocus = cross.requestFocus();
+        boolean handled = a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertEquals("Belegung – requestFocus=" + crossFocus + " isFocused=" + cross.isFocused() + " handled=" + handled
+                + " attached=" + cross.isAttachedToWindow() + " decorFocus=" + a.getWindow().getDecorView().findFocus()
+                + " now=" + ((TextView) detail.findViewWithTag("map_a").findViewWithTag("value")).getText(),
+                "‹  ○ Kreis  ›", ((TextView) cross.findViewWithTag("value")).getText().toString());
         waitFor(() -> bodies.stream().anyMatch(b -> b.contains("\"remap\":{\"a\":\"b\"}")), "Belegung gespeichert");
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK));
         assertEquals(ControllersActivity.PAGE_DETAIL, a.page());

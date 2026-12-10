@@ -56,6 +56,11 @@ public class ScreenshotsTest {
         try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
         }
+        // klein als JPEG fürs CI-Protokoll
+        Bitmap small = Bitmap.createScaledBitmap(bmp, bmp.getWidth() / 2, bmp.getHeight() / 2, true);
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".jpg"))) {
+            small.compress(Bitmap.CompressFormat.JPEG, 80, out);
+        }
     }
 
     @Test
