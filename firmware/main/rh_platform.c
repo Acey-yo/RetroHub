@@ -4,6 +4,7 @@
 #include <btstack_run_loop.h>
 #include <uni.h>
 
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "nvs.h"
@@ -11,18 +12,49 @@
 #include "rh_shared.h"
 
 static const char* NVS_NS = "retrohub";
-#define MAX_KNOWN 16
+#define MAX_KNOWN RH_KNOWN_MAX
+// Kopplungsfenster schließt spätestens nach 5 Minuten, auch wenn der Server sich nicht mehr meldet
+#define PAIR_MAX_US (300LL * 1000000LL)
 
 rh_ctrl_t g_ctrl[RH_MAX_CTRL];
 portMUX_TYPE g_ctrl_mux = portMUX_INITIALIZER_UNLOCKED;
-volatile bool g_allow_new = true;
+// Neue Controller nur während eines Kopplungsfensters (vom Server geöffnet), nach dem Start geschlossen
+volatile bool g_allow_new = false;
+volatile bool g_known_dirty = true;
+static int64_t s_pair_until_us;
 
 static QueueHandle_t s_cmd_queue;
 static btstack_context_callback_registration_t s_cmd_reg;
 static volatile int s_cmd_pending;  // 1 = Callback bereits eingereiht
 
+// geschützt durch g_ctrl_mux (Netzwerk-Task liest eine Kopie)
 static uint8_t s_known[MAX_KNOWN][6];
 static int s_known_count;
+
+// ------------------------------------------------------------------ Kopplungsfenster
+uint16_t rh_pairing_left_s(void) {
+    if (!g_allow_new)
+        return 0;
+    taskENTER_CRITICAL(&g_ctrl_mux);
+    int64_t left = s_pair_until_us - esp_timer_get_time();
+    taskEXIT_CRITICAL(&g_ctrl_mux);
+    if (left <= 0) {
+        g_allow_new = false;
+        g_known_dirty = true;  // Server erfährt, dass das Fenster zu ist
+        return 0;
+    }
+    return (uint16_t)((left + 999999) / 1000000);
+}
+
+static void pairing_set(bool open) {
+    taskENTER_CRITICAL(&g_ctrl_mux);
+    s_pair_until_us = open ? esp_timer_get_time() + PAIR_MAX_US : 0;
+    taskEXIT_CRITICAL(&g_ctrl_mux);
+    if (g_allow_new != open)
+        logi("RetroHub: Kopplungsfenster %s\n", open ? "offen" : "geschlossen");
+    g_allow_new = open;
+    g_known_dirty = true;
+}
 
 // ------------------------------------------------------------------ Bekannte Controller (NVS)
 static void known_load(void) {
@@ -32,38 +64,97 @@ static void known_load(void) {
     size_t len = sizeof(s_known);
     if (nvs_get_blob(h, "known", s_known, &len) == ESP_OK)
         s_known_count = len / 6;
-    uint8_t allow = 1;
-    if (nvs_get_u8(h, "allow_new", &allow) == ESP_OK)
-        g_allow_new = allow;
     nvs_close(h);
 }
 
 static void known_save(void) {
+    uint8_t copy[MAX_KNOWN][6];
+    int n = rh_known_snapshot(copy);
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK)
         return;
-    nvs_set_blob(h, "known", s_known, s_known_count * 6);
-    nvs_set_u8(h, "allow_new", g_allow_new ? 1 : 0);
+    nvs_set_blob(h, "known", copy, n * 6);
+    nvs_erase_key(h, "allow_new");  // bis 1.3 gespeichert, jetzt immer geschlossen nach dem Start
     nvs_commit(h);
     nvs_close(h);
+    g_known_dirty = true;
+}
+
+int rh_known_snapshot(uint8_t out[RH_KNOWN_MAX][6]) {
+    taskENTER_CRITICAL(&g_ctrl_mux);
+    int n = s_known_count;
+    memcpy(out, s_known, n * 6);
+    taskEXIT_CRITICAL(&g_ctrl_mux);
+    return n;
+}
+
+static int known_find(const uint8_t* addr) {
+    for (int i = 0; i < s_known_count; i++)
+        if (memcmp(s_known[i], addr, 6) == 0)
+            return i;
+    return -1;
 }
 
 static bool known_has(const uint8_t* addr) {
-    for (int i = 0; i < s_known_count; i++)
-        if (memcmp(s_known[i], addr, 6) == 0)
-            return true;
-    return false;
+    taskENTER_CRITICAL(&g_ctrl_mux);
+    bool has = known_find(addr) >= 0;
+    taskEXIT_CRITICAL(&g_ctrl_mux);
+    return has;
 }
 
 static void known_add(const uint8_t* addr) {
-    if (known_has(addr))
-        return;
-    if (s_known_count == MAX_KNOWN) {  // ältesten verwerfen
-        memmove(s_known[0], s_known[1], (MAX_KNOWN - 1) * 6);
+    taskENTER_CRITICAL(&g_ctrl_mux);
+    bool changed = known_find(addr) < 0;
+    if (changed) {
+        if (s_known_count == MAX_KNOWN) {  // ältesten verwerfen
+            memmove(s_known[0], s_known[1], (MAX_KNOWN - 1) * 6);
+            s_known_count--;
+        }
+        memcpy(s_known[s_known_count++], addr, 6);
+    }
+    taskEXIT_CRITICAL(&g_ctrl_mux);
+    if (changed)
+        known_save();
+}
+
+static void known_remove(const uint8_t* addr) {
+    taskENTER_CRITICAL(&g_ctrl_mux);
+    int i = known_find(addr);
+    if (i >= 0) {
+        memmove(s_known[i], s_known[i + 1], (s_known_count - i - 1) * 6);
         s_known_count--;
     }
-    memcpy(s_known[s_known_count++], addr, 6);
+    taskEXIT_CRITICAL(&g_ctrl_mux);
+    if (i >= 0)
+        known_save();
+}
+
+static void known_clear(void) {
+    taskENTER_CRITICAL(&g_ctrl_mux);
+    s_known_count = 0;
+    taskEXIT_CRITICAL(&g_ctrl_mux);
     known_save();
+}
+
+// Einen Controller vergessen: Schlüssel (Classic und BLE) löschen, trennen, aus der Liste nehmen
+static void forget_one(const uint8_t* raw) {
+    bd_addr_t addr;
+    memcpy(addr, raw, 6);
+    uni_hid_device_t* d = uni_hid_device_get_instance_for_address(addr);
+    gap_drop_link_key_for_bd_addr(addr);
+    if (uni_bt_le_is_enabled()) {
+        for (int i = 0; i < le_device_db_max_count(); i++) {
+            int type = (int)BD_ADDR_TYPE_UNKNOWN;
+            bd_addr_t entry;
+            le_device_db_info(i, &type, entry, NULL);
+            if (type != (int)BD_ADDR_TYPE_UNKNOWN && bd_addr_cmp(entry, addr) == 0)
+                gap_delete_bonding((bd_addr_type_t)type, entry);
+        }
+    }
+    if (d)
+        uni_hid_device_disconnect(d);
+    known_remove(raw);
+    logi("RetroHub: Controller %s entkoppelt\n", bd_addr_to_str(addr));
 }
 
 // ------------------------------------------------------------------ Befehle (laufen im BT-Thread)
@@ -95,16 +186,15 @@ static void cmd_callback(void* ctx) {
                 break;
             case RH_BT_FORGET:
                 uni_bt_del_keys_unsafe();
-                s_known_count = 0;
-                known_save();
+                known_clear();
                 logi("RetroHub: alle Kopplungen gelöscht\n");
                 break;
             case RH_BT_ALLOW_NEW:
-                if (g_allow_new != (bool)c.a) {
-                    g_allow_new = c.a;
-                    known_save();
-                    logi("RetroHub: neue Controller %s\n", g_allow_new ? "erlaubt" : "gesperrt");
-                }
+                // Server wiederholt "offen" während des Fensters -> Frist jedes Mal neu
+                pairing_set(c.a != 0);
+                break;
+            case RH_BT_FORGET_ONE:
+                forget_one(c.addr);
                 break;
         }
     }
@@ -135,8 +225,7 @@ static void rh_on_init_complete(void) {
     // Dauerhaft scannen: neue Controller im Kopplungsmodus und BLE-Controller (Xbox) beim Wiederverbinden
     uni_bt_start_scanning_and_autoconnect_unsafe();
     uni_bt_allow_incoming_connections(true);
-    logi("RetroHub: Bluetooth bereit, %d bekannte Controller, neue %s\n", s_known_count,
-         g_allow_new ? "erlaubt" : "gesperrt");
+    logi("RetroHub: Bluetooth bereit, %d bekannte Controller, Kopplungsfenster geschlossen\n", s_known_count);
 }
 
 static uni_error_t rh_on_device_discovered(bd_addr_t addr, const char* name, uint16_t cod, uint8_t rssi) {
@@ -144,7 +233,7 @@ static uni_error_t rh_on_device_discovered(bd_addr_t addr, const char* name, uin
     ARG_UNUSED(rssi);
     if (((cod & UNI_BT_COD_MINOR_MASK) & UNI_BT_COD_MINOR_KEYBOARD) == UNI_BT_COD_MINOR_KEYBOARD)
         return UNI_ERROR_IGNORE_DEVICE;
-    if (!g_allow_new && !known_has(addr))
+    if (!rh_pairing_left_s() && !known_has(addr))
         return UNI_ERROR_IGNORE_DEVICE;
     return UNI_ERROR_SUCCESS;
 }
@@ -208,7 +297,8 @@ static void rh_on_controller_data(uni_hid_device_t* d, uni_controller_t* ctl) {
     c->ry = gp->axis_ry;
     c->brake = gp->brake;
     c->throttle = gp->throttle;
-    if (ctl->battery != 255 && ctl->battery != c->battery) {
+    // 0 = unbekannt, 1 = leer … 255 = voll
+    if (ctl->battery != c->battery) {
         c->battery = ctl->battery;
         c->info_dirty = true;
     }

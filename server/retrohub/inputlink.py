@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 from pathlib import Path
+from typing import Awaitable, Callable
 
 from .config import RUN_DIR
 
@@ -20,6 +21,15 @@ class InputLink:
         self._writer: asyncio.StreamWriter | None = None
         self._task: asyncio.Task | None = None
         self._config: dict = {}
+        # Bausteine der Daemon-Konfiguration
+        self._input: dict = {}
+        self._playing = False
+        self._capture = False
+        self._allow_new = False
+        self._profiles: dict = {}
+        # Rückrufe (vom API-Modul gesetzt)
+        self.on_status: Callable[[dict], dict | None] | None = None
+        self.on_home_tap: Callable[[dict], Awaitable[None]] | None = None
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -35,7 +45,7 @@ class InputLink:
             except OSError:
                 if self.status.get("online"):
                     self.status = {"online": False, "esp32": [], "pads": []}
-                    self.events.publish({"type": "controllers", **self.status})
+                    self._publish_status()
                 await asyncio.sleep(3)
                 continue
             self._writer = writer
@@ -55,16 +65,27 @@ class InputLink:
                 self._writer = None
                 writer.close()
             self.status["online"] = False
-            self.events.publish({"type": "controllers", **self.status})
+            self._publish_status()
             await asyncio.sleep(1)
+
+    def _publish_status(self) -> None:
+        extra = None
+        if self.on_status:
+            try:
+                extra = self.on_status(self.status)
+            except Exception:  # noqa: BLE001 – Status darf nie hängen bleiben
+                log.exception("Controller-Status nicht verarbeitet")
+        self.events.publish({"type": "controllers", **self.status, **(extra or {})})
 
     def _handle(self, msg: dict) -> None:
         kind = msg.get("type")
         if kind == "status":
             self.status = {"online": True, "esp32": msg.get("esp32", []), "pads": msg.get("pads", [])}
-            self.events.publish({"type": "controllers", **self.status})
+            self._publish_status()
         elif kind == "nav":
             self.events.publish(msg)
+        elif kind == "home_tap" and self.on_home_tap:
+            asyncio.create_task(self.on_home_tap(msg))
 
     async def send(self, msg: dict) -> bool:
         if not self._writer:
@@ -76,11 +97,37 @@ class InputLink:
         except (ConnectionError, RuntimeError):
             return False
 
-    async def configure(self, input_settings: dict, playing: bool) -> None:
+    async def _push(self) -> None:
         self._config = {
-            "allow_new": bool(input_settings.get("allow_new_controllers", True)),
-            "nav": bool(input_settings.get("nav_from_controllers", True)) and not playing,
-            "deadzone": float(input_settings.get("deadzone", 0.12)),
-            "fixed_slots": input_settings.get("fixed_slots", {}),
+            "allow_new": self._allow_new,
+            # Menü-Navigation nur außerhalb von Spielen (im Spiel: nur im RetroHub-Menü = capture)
+            "nav": bool(self._input.get("nav_from_controllers", True)) and not self._playing,
+            "deadzone": float(self._input.get("deadzone", 0.12)),
+            "fixed_slots": self._input.get("fixed_slots", {}),
+            "profiles": self._profiles,
+            "capture": self._capture,
         }
         await self.send({"cmd": "config", **self._config})
+
+    async def configure(self, input_settings: dict | None = None, playing: bool | None = None) -> None:
+        if input_settings is not None:
+            self._input = dict(input_settings)
+        if playing is not None:
+            self._playing = playing
+        await self._push()
+
+    async def set_capture(self, on: bool) -> None:
+        self._capture = on
+        await self._push()
+
+    async def set_allow_new(self, on: bool) -> None:
+        self._allow_new = on
+        await self._push()
+
+    async def set_profiles(self, profiles: dict) -> None:
+        self._profiles = profiles
+        await self._push()
+
+    @property
+    def capture(self) -> bool:
+        return self._capture

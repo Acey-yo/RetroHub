@@ -63,8 +63,8 @@ DEFAULTS: dict[str, Any] = {
     },
     "systems": {s.id: {"enabled": True, "core": s.default_core} for s in SYSTEMS},
     "input": {
+        # Standard-Totzone für Controller ohne eigenes Profil
         "deadzone": 0.12,
-        "allow_new_controllers": True,
         "nav_from_controllers": True,
         # Bluetooth-Adresse -> fester Spieler-Slot (1..4)
         "fixed_slots": {},

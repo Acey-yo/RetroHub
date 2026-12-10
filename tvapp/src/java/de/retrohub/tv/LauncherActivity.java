@@ -11,8 +11,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.preference.PreferenceManager;
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.util.DisplayMetrics;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -21,8 +19,6 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -82,7 +78,6 @@ public class LauncherActivity extends Activity
 
     private ImageLoader images;
     private MoonlightLink moonlight;
-    private NavSocket socket;
     private CoverAdapter adapter;
 
     // Ansicht
@@ -92,7 +87,7 @@ public class LauncherActivity extends Activity
     private ImageView bgFade;
     private LinearLayout tabs;
     private HorizontalScrollView tabsScroll;
-    private EditText search;
+    private TextView search;
     private View searchBox;
     private ImageView settingsButton;
     private TextView title;
@@ -117,6 +112,10 @@ public class LauncherActivity extends Activity
     private LinearLayout menuItems;
     private TextView menuAbout;
     private View msgLayer;
+    private View kbLayer;
+    private TextView kbText;
+    private TextView kbCount;
+    private OnScreenKeyboard keyboard;
     private TextView msgTitle;
     private TextView msgText;
     private TextView msgPin;
@@ -128,6 +127,7 @@ public class LauncherActivity extends Activity
     private List<Game> shown = Collections.emptyList();
     private String tab = TAB_ALL;
     private String query = "";
+    private String typed = "";
     private String[] letters = new String[0];
     private int[] letterStart = new int[0];
     private int[] letterOfPos = new int[0];
@@ -147,6 +147,7 @@ public class LauncherActivity extends Activity
     private String pendingTab;
     private int lift;
     private boolean gridFocusPending;
+    private boolean linkHeld;
 
     // ------------------------------------------------------------------ Lebenszyklus
     @Override
@@ -168,7 +169,8 @@ public class LauncherActivity extends Activity
         });
         moonlight = new MoonlightLink(this);
         moonlight.bind();
-        socket = new NavSocket(this);
+        ServerLink.get().addListener(this);
+        GameMenu.install(getApplication());
         cacheGlRenderer();
 
         if (Prefs.server(this) == null) {
@@ -189,7 +191,7 @@ public class LauncherActivity extends Activity
             hideLaunch();
         }
         if (Prefs.server(this) != null) {
-            socket.start(Api.base);
+            holdLink(true);
             if (library != null) {
                 reloadLibrary(false);
             }
@@ -203,16 +205,32 @@ public class LauncherActivity extends Activity
         if (launching) {
             streamStarted = true;
         }
-        socket.stop();
+        holdLink(false);
         if (focusedGame != null) {
             Prefs.setLastGame(this, focusedGame.id);
+        }
+    }
+
+    /** Für Tests. */
+    OnScreenKeyboard keyboard() {
+        return keyboard;
+    }
+
+    private void holdLink(boolean hold) {
+        if (hold != linkHeld) {
+            linkHeld = hold;
+            if (hold) {
+                ServerLink.get().retain();
+            } else {
+                ServerLink.get().release();
+            }
         }
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        socket.stop();
+        ServerLink.get().removeListener(this);
         moonlight.unbind();
         io.shutdownNow();
     }
@@ -247,8 +265,9 @@ public class LauncherActivity extends Activity
         showEmpty(getString(R.string.rh_empty_loading));
         loadCachedLibrary();
         reloadLibrary(true);
+        ServerLink.get().restart();
         if (resumed) {
-            socket.start(Api.base);
+            holdLink(true);
         }
     }
 
@@ -290,6 +309,9 @@ public class LauncherActivity extends Activity
         msgPin = findViewById(R.id.rh_msg_pin);
         msgProgress = findViewById(R.id.rh_msg_progress);
         msgButtons = findViewById(R.id.rh_msg_buttons);
+        kbLayer = findViewById(R.id.rh_kb_layer);
+        kbText = findViewById(R.id.rh_kb_text);
+        kbCount = findViewById(R.id.rh_kb_count);
         launchGlow.setColorFilter(0x80000000, android.graphics.PorterDuff.Mode.SRC_ATOP);
         View launchTile = findViewById(R.id.rh_launch_tile);
         launchTile.setClipToOutline(true);
@@ -344,39 +366,86 @@ public class LauncherActivity extends Activity
     }
 
     private void setupSearch() {
-        search.addTextChangedListener(new TextWatcher() {
+        searchBox.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            public void onClick(View v) {
+                openKeyboard();
             }
+        });
+        keyboard = new OnScreenKeyboard(this, (LinearLayout) findViewById(R.id.rh_kb_keys),
+                new OnScreenKeyboard.Listener() {
+                    @Override
+                    public void onKeyboardText(String text) {
+                        setTyped(text);
+                    }
 
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
+                    @Override
+                    public void onKeyboardDone() {
+                        closeKeyboard(true);
+                    }
+                });
+        kbLayer.setFocusable(true);
+        kbLayer.setFocusableInTouchMode(true);
+    }
 
-            @Override
-            public void afterTextChanged(Editable s) {
-                String q = s.toString().trim();
-                if (!q.equals(query)) {
-                    query = q;
-                    ui.removeCallbacks(searchTask);
-                    ui.postDelayed(searchTask, 140);
-                }
-            }
-        });
-        search.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override
-            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                hideKeyboard();
-                focusGrid();
-                return true;
-            }
-        });
-        search.setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override
-            public void onFocusChange(View v, boolean hasFocus) {
-                searchBox.setActivated(hasFocus);
-            }
-        });
+    /** Suchtext setzen (Tastatur oder Zurücksetzen); gefiltert wird kurz verzögert. */
+    private void setTyped(String text) {
+        typed = text;
+        search.setText(text);
+        kbText.setText(text);
+        if (keyboard != null && !keyboard.text().equals(text)) {
+            keyboard.setText(text);
+        }
+        String q = text.trim();
+        if (!q.equals(query)) {
+            query = q;
+            ui.removeCallbacks(searchTask);
+            ui.postDelayed(searchTask, 140);
+        }
+    }
+
+    private boolean keyboardOpen() {
+        return kbLayer.getVisibility() == View.VISIBLE;
+    }
+
+    private void openKeyboard() {
+        if (overlayOpen()) {
+            return;
+        }
+        gridFocusPending = false;
+        keyboard.setText(typed);
+        kbText.setText(typed);
+        updateKbCount();
+        main.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        kbLayer.setAlpha(0f);
+        kbLayer.setVisibility(View.VISIBLE);
+        kbLayer.requestFocus();
+        kbLayer.animate().alpha(1f).setDuration(150).start();
+    }
+
+    /** Tastatur schließen: mit „Fertig“ zu den Treffern, mit Zurück auf das Suchfeld. */
+    private void closeKeyboard(boolean toResults) {
+        if (!keyboardOpen()) {
+            return;
+        }
+        ui.removeCallbacks(searchTask);
+        searchTask.run();
+        kbLayer.setVisibility(View.GONE);
+        main.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (toResults && !shown.isEmpty()) {
+            focusGrid();
+        } else {
+            searchBox.requestFocus();
+        }
+    }
+
+    private void updateKbCount() {
+        if (query.isEmpty()) {
+            kbCount.setText("");
+        } else {
+            int n = shown.size();
+            kbCount.setText(n == 1 ? getString(R.string.rh_kb_result_one) : getString(R.string.rh_kb_results, n));
+        }
     }
 
     private final Runnable searchTask = new Runnable() {
@@ -384,6 +453,7 @@ public class LauncherActivity extends Activity
         public void run() {
             applyFilter(false);
             updateChipStates();
+            updateKbCount();
         }
     };
 
@@ -589,8 +659,7 @@ public class LauncherActivity extends Activity
         }
         tab = key;
         if (hadQuery) {
-            query = "";
-            search.setText("");
+            setTyped("");
             ui.removeCallbacks(searchTask);
         }
         applyFilter(false);
@@ -661,7 +730,7 @@ public class LauncherActivity extends Activity
             View f = focusedView();
             if (gridHadFocus || f == null || f == grid || f == rail) {
                 if (!query.isEmpty()) {
-                    search.requestFocus();
+                    searchBox.requestFocus();
                 } else {
                     focusActiveChip();
                 }
@@ -956,7 +1025,7 @@ public class LauncherActivity extends Activity
         gridFocusPending = false;
         View chip = query.isEmpty() ? tabs.findViewWithTag(tab) : null;
         if (chip == null && !query.isEmpty()) {
-            search.requestFocus();
+            searchBox.requestFocus();
             return;
         }
         if (chip == null && tabs.getChildCount() > 0) {
@@ -970,27 +1039,12 @@ public class LauncherActivity extends Activity
     }
 
     private void focusSearch() {
-        if (overlayOpen()) {
-            return;
-        }
-        gridFocusPending = false;
-        search.requestFocus();
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null) {
-            imm.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT);
-        }
-    }
-
-    private void hideKeyboard() {
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null) {
-            imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
-        }
+        openKeyboard();
     }
 
     private boolean overlayOpen() {
         return menuLayer.getVisibility() == View.VISIBLE || msgLayer.getVisibility() == View.VISIBLE
-                || launchLayer.getVisibility() == View.VISIBLE;
+                || launchLayer.getVisibility() == View.VISIBLE || kbLayer.getVisibility() == View.VISIBLE;
     }
 
     private int gridPosition(View v) {
@@ -1016,6 +1070,10 @@ public class LauncherActivity extends Activity
         gridFocusPending = false;
         View f = focusedView();
         if (launchLayer.getVisibility() == View.VISIBLE) {
+            return;
+        }
+        if (keyboardOpen()) {
+            keyboard.move(dir);
             return;
         }
         if (menuLayer.getVisibility() == View.VISIBLE || msgLayer.getVisibility() == View.VISIBLE) {
@@ -1069,7 +1127,6 @@ public class LauncherActivity extends Activity
         }
         if (inHeader(f)) {
             if (dir == View.FOCUS_DOWN) {
-                hideKeyboard();
                 focusGrid();
                 return;
             }
@@ -1123,13 +1180,6 @@ public class LauncherActivity extends Activity
             case KeyEvent.KEYCODE_DPAD_DOWN:
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (f instanceof EditText && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                    EditText t = (EditText) f;
-                    int cursor = t.getSelectionStart();
-                    if (code == KeyEvent.KEYCODE_DPAD_LEFT ? cursor > 0 : cursor < t.length()) {
-                        return super.dispatchKeyEvent(e);
-                    }
-                }
                 if (down) {
                     navigate(direction(code));
                 }
@@ -1137,6 +1187,12 @@ public class LauncherActivity extends Activity
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                if (keyboardOpen()) {
+                    if (up) {
+                        keyboard.press();
+                    }
+                    return true;
+                }
                 if (f == rail) {
                     if (up) {
                         focusGrid();
@@ -1159,12 +1215,12 @@ public class LauncherActivity extends Activity
             case KeyEvent.KEYCODE_MENU:
             case KeyEvent.KEYCODE_BUTTON_START:
                 if (up) {
-                    toggleMenu();
+                    handleNav("start");
                 }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_Y:
                 if (up) {
-                    toggleFavorite(focusedGame);
+                    handleNav("y");
                 }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_X:
@@ -1172,38 +1228,65 @@ public class LauncherActivity extends Activity
             case KeyEvent.KEYCODE_SEARCH:
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
                 if (up) {
-                    focusSearch();
+                    handleNav("x");
                 }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_L1:
             case KeyEvent.KEYCODE_MEDIA_REWIND:
-                if (down && !overlayOpen()) {
-                    jumpLetter(-1);
+                if (down) {
+                    handleNav("l1");
                 }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_R1:
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
-                if (down && !overlayOpen()) {
-                    jumpLetter(1);
+                if (down) {
+                    handleNav("r1");
                 }
                 return true;
+            case KeyEvent.KEYCODE_DEL:
+                if (keyboardOpen()) {
+                    if (down) {
+                        keyboard.backspace();
+                    }
+                    return true;
+                }
+                return super.dispatchKeyEvent(e);
             default:
+                // echte Tastatur (USB/Bluetooth am Fire TV): Buchstaben direkt in die Suche
+                int ch = e.getUnicodeChar();
+                if (ch > 0 && (Character.isLetterOrDigit(ch) || ch == ' ')) {
+                    if (down) {
+                        if (!keyboardOpen()) {
+                            openKeyboard();
+                        }
+                        if (keyboardOpen()) {
+                            keyboard.type(String.valueOf((char) ch));
+                        }
+                    }
+                    return true;
+                }
                 return super.dispatchKeyEvent(e);
         }
     }
 
     private void pressOk() {
+        if (keyboardOpen()) {
+            keyboard.press();
+            return;
+        }
         View f = focusedView();
         if (f == rail) {
             focusGrid();
-        } else if (f instanceof EditText) {
-            focusSearch();
         } else if (f != null) {
             f.performClick();
         }
     }
 
     private void onBackAction() {
+        if (keyboardOpen()) {
+            closeKeyboard(false);
+            return;
+        }
         if (msgLayer.getVisibility() == View.VISIBLE) {
             if (msgMode == MSG_OFFLINE) {
                 finish();
@@ -1223,17 +1306,15 @@ public class LauncherActivity extends Activity
             return;
         }
         View f = focusedView();
-        if (!query.isEmpty()) {
-            query = "";
-            search.setText("");
+        if (!query.isEmpty() || !typed.isEmpty()) {
+            setTyped("");
             ui.removeCallbacks(searchTask);
             applyFilter(false);
             updateChipStates();
             focusGrid();
             return;
         }
-        if (f == search || f == rail) {
-            hideKeyboard();
+        if (f == searchBox || f == rail) {
             focusGrid();
             return;
         }
@@ -1257,7 +1338,7 @@ public class LauncherActivity extends Activity
     public void onServerEvent(JSONObject ev) {
         String type = ev.optString("type");
         if ("nav".equals(type)) {
-            if (resumed && !launching) {
+            if (resumed && !launching && !GameMenu.isOpen()) {
                 handleNav(ev.optString("action"));
             }
         } else if ("session".equals(type)) {
@@ -1287,6 +1368,43 @@ public class LauncherActivity extends Activity
     };
 
     private void handleNav(String action) {
+        if (keyboardOpen()) {
+            switch (action) {
+                case "up":
+                    keyboard.move(View.FOCUS_UP);
+                    return;
+                case "down":
+                    keyboard.move(View.FOCUS_DOWN);
+                    return;
+                case "left":
+                    keyboard.move(View.FOCUS_LEFT);
+                    return;
+                case "right":
+                    keyboard.move(View.FOCUS_RIGHT);
+                    return;
+                case "a":
+                    keyboard.press();
+                    return;
+                case "y":
+                case "l1":
+                    keyboard.backspace();
+                    return;
+                case "r1":
+                    keyboard.type(" ");
+                    return;
+                case "b":
+                    closeKeyboard(false);
+                    return;
+                case "x":
+                case "select":
+                case "start":
+                case "home":
+                    closeKeyboard(true);
+                    return;
+                default:
+                    return;
+            }
+        }
         switch (action) {
             case "up":
                 navigate(View.FOCUS_UP);
@@ -1295,11 +1413,7 @@ public class LauncherActivity extends Activity
                 navigate(View.FOCUS_DOWN);
                 break;
             case "left":
-                if (focusedView() instanceof EditText) {
-                    focusGrid();
-                } else {
-                    navigate(View.FOCUS_LEFT);
-                }
+                navigate(View.FOCUS_LEFT);
                 break;
             case "right":
                 navigate(View.FOCUS_RIGHT);
@@ -1322,10 +1436,14 @@ public class LauncherActivity extends Activity
                 toggleMenu();
                 break;
             case "l1":
-                jumpLetter(-1);
+                if (!overlayOpen()) {
+                    jumpLetter(-1);
+                }
                 break;
             case "r1":
-                jumpLetter(1);
+                if (!overlayOpen()) {
+                    jumpLetter(1);
+                }
                 break;
             default:
                 break;
@@ -1615,6 +1733,13 @@ public class LauncherActivity extends Activity
                 }
             });
         }
+        addMenuItem(getString(R.string.rh_menu_controllers), new Runnable() {
+            @Override
+            public void run() {
+                closeMenu();
+                startActivity(new Intent(LauncherActivity.this, ControllersActivity.class));
+            }
+        });
         addMenuItem(getString(R.string.rh_menu_stream_settings), new Runnable() {
             @Override
             public void run() {

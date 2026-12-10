@@ -9,7 +9,6 @@ import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.EditText;
 import android.widget.TextView;
 
 import androidx.leanback.widget.VerticalGridView;
@@ -61,6 +60,7 @@ public class LauncherActivityTest {
     private ServerSocket server;
     private Thread serverThread;
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final List<String> bodies = new CopyOnWriteArrayList<>();
 
     @Before
     public void startServer() throws IOException {
@@ -102,17 +102,32 @@ public class LauncherActivityTest {
                 length = Integer.parseInt(h.substring(15).trim());
             }
         }
+        StringBuilder sent = new StringBuilder();
         for (int i = 0; i < length; i++) {
-            if (in.read() < 0) {
+            int ch = in.read();
+            if (ch < 0) {
                 break;
             }
+            sent.append((char) ch);
         }
         requests.add(method + " " + path);
+        if (sent.length() > 0) {
+            bodies.add(method + " " + path + " " + sent);
+        }
         String body;
         int code = 200;
         try {
             if (path.equals("/api/tv/library")) {
                 body = library().toString();
+            } else if (path.equals("/api/tv/controllers")) {
+                body = controllers().toString();
+            } else if (path.startsWith("/api/tv/controllers/") && method.equals("PUT")) {
+                body = "{\"ok\":true}";
+            } else if (path.equals("/api/tv/controllers/pairing")) {
+                body = "{\"open\":true,\"left\":120,\"seconds\":120}";
+            } else if (path.equals("/api/tv/overlay")) {
+                boolean closing = sent.toString().contains("close");
+                body = "{\"ok\":true,\"open\":" + !closing + "}";
             } else if (path.equals("/api/info")) {
                 body = "{\"name\":\"RetroHub\",\"version\":\"0.3.0\",\"moonlight\":{}}";
             } else if (path.endsWith("/favorite")) {
@@ -177,6 +192,22 @@ public class LauncherActivityTest {
 
     private static View focus(LauncherActivity a) {
         return a.getWindow().getDecorView().findFocus();
+    }
+
+    private static JSONObject controllers() throws Exception {
+        JSONObject profile = new JSONObject().put("remap", new JSONObject()).put("deadzone", 0.12)
+                .put("sensitivity", 1.0).put("trigger", 0.0).put("rumble", 100);
+        JSONArray list = new JSONArray()
+                .put(new JSONObject().put("bt_addr", "a0:ab:51:11:22:33").put("name", "DualSense")
+                        .put("model", "DualSense").put("connected", true).put("battery", 80).put("pad", 1)
+                        .put("receiver", "Wohnzimmer").put("paired", true).put("slot", JSONObject.NULL)
+                        .put("profile", profile).put("custom_profile", false))
+                .put(new JSONObject().put("bt_addr", "c4:cb:d1:44:55:66").put("name", "Xbox Wireless Controller")
+                        .put("model", "Xbox Wireless Controller").put("connected", false).put("battery", JSONObject.NULL)
+                        .put("pad", JSONObject.NULL).put("receiver", "Wohnzimmer").put("paired", true)
+                        .put("slot", JSONObject.NULL).put("profile", profile).put("custom_profile", false));
+        return new JSONObject().put("online", true).put("controllers", list).put("receivers", 1).put("receivers_old", 0)
+                .put("pairing", new JSONObject().put("open", false).put("left", 0));
     }
 
     private static String title(LauncherActivity a) {
@@ -273,21 +304,77 @@ public class LauncherActivityTest {
     }
 
     @Test
-    public void searchFiltersGrid() throws Exception {
+    public void searchWithOnScreenKeyboard() throws Exception {
         LauncherActivity a = start();
-        EditText search = a.findViewById(R.id.rh_search);
-        search.setText("mario");
-        idle(400);
         VerticalGridView grid = a.findViewById(R.id.rh_grid);
+        // X öffnet die Tastatur (auch per Controller über den Server)
+        press(a, KeyEvent.KEYCODE_BUTTON_X);
+        assertEquals(View.VISIBLE, a.findViewById(R.id.rh_kb_layer).getVisibility());
+        OnScreenKeyboard kb = a.keyboard();
+        assertEquals("A", kb.selectedLabel());
+        // A -> runter K -> rechts L -> rechts M, tippen
+        a.onServerEvent(nav("down"));
+        a.onServerEvent(nav("right"));
+        a.onServerEvent(nav("right"));
+        assertEquals("M", kb.selectedLabel());
+        a.onServerEvent(nav("a"));
+        for (String c : new String[]{"a", "r", "i", "o"}) {
+            kb.type(c);
+        }
+        idle(400);
+        assertEquals("mario", ((TextView) a.findViewById(R.id.rh_kb_text)).getText().toString());
         assertEquals(4, grid.getAdapter().getItemCount());
         assertEquals("Mario Kart 64", title(a));
-        search.setText("n64 mario");
+        assertEquals("4 Treffer", ((TextView) a.findViewById(R.id.rh_kb_count)).getText().toString());
+        // Y löscht ein Zeichen
+        a.onServerEvent(nav("y"));
+        assertEquals("mari", kb.text());
+        // Fernbedienung: Pfeiltasten wandern auf der Tastatur
+        press(a, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertEquals("W", kb.selectedLabel());
+        // zurück: Tastatur zu, Suche bleibt, Fokus aufs Suchfeld
+        press(a, KeyEvent.KEYCODE_BACK);
+        assertEquals(View.GONE, a.findViewById(R.id.rh_kb_layer).getVisibility());
+        assertEquals("mari", ((TextView) a.findViewById(R.id.rh_search)).getText().toString());
+        assertEquals(a.findViewById(R.id.rh_search_box), focus(a));
+        assertEquals(4, grid.getAdapter().getItemCount());
+        // OK auf dem Suchfeld öffnet wieder, „Fertig“ springt zu den Treffern
+        press(a, KeyEvent.KEYCODE_DPAD_CENTER);
+        assertEquals(View.VISIBLE, a.findViewById(R.id.rh_kb_layer).getVisibility());
+        kb.select(38);
+        assertEquals("Fertig", kb.selectedLabel());
+        press(a, KeyEvent.KEYCODE_DPAD_CENTER);
+        assertEquals(View.GONE, a.findViewById(R.id.rh_kb_layer).getVisibility());
+        assertNotNull(grid.findContainingItemView(focus(a)));
+        // zurück löscht die Suche
+        press(a, KeyEvent.KEYCODE_BACK);
         idle(400);
-        assertTrue(grid.getAdapter().getItemCount() >= 1);
-        search.setText("xyz");
+        assertEquals(TITLES.length, grid.getAdapter().getItemCount());
+        assertEquals("", ((TextView) a.findViewById(R.id.rh_search)).getText().toString());
+        // keine Treffer
+        press(a, KeyEvent.KEYCODE_BUTTON_X);
+        a.keyboard().type("x");
+        a.keyboard().type("y");
+        a.keyboard().type("z");
         idle(400);
         assertEquals(0, grid.getAdapter().getItemCount());
         assertEquals(View.VISIBLE, a.findViewById(R.id.rh_empty).getVisibility());
+    }
+
+    @Test
+    public void keyboardLayoutNeighbours() {
+        assertEquals(0, OnScreenKeyboard.neighbour(0, View.FOCUS_UP));
+        assertEquals(10, OnScreenKeyboard.neighbour(0, View.FOCUS_DOWN));
+        assertEquals(26, OnScreenKeyboard.neighbour(25, View.FOCUS_RIGHT));
+        assertEquals(35, OnScreenKeyboard.neighbour(26, View.FOCUS_DOWN));
+        assertEquals(37, OnScreenKeyboard.neighbour(27, View.FOCUS_DOWN));
+        assertEquals(38, OnScreenKeyboard.neighbour(36, View.FOCUS_DOWN));
+        assertEquals(34, OnScreenKeyboard.neighbour(38, View.FOCUS_UP));
+        assertEquals(19, OnScreenKeyboard.neighbour(19, View.FOCUS_RIGHT));
+    }
+
+    private static JSONObject nav(String action) throws Exception {
+        return new JSONObject().put("type", "nav").put("action", action);
     }
 
     @Test
@@ -329,6 +416,94 @@ public class LauncherActivityTest {
         idle(250);
         TextView meta = a.findViewById(R.id.rh_meta);
         assertTrue(meta.getText().toString().startsWith("Läuft gerade"));
+    }
+
+    @Test
+    public void controllersScreenShowsBatteryAndSavesProfile() throws Exception {
+        start();
+        ActivityController<ControllersActivity> c = Robolectric.buildActivity(ControllersActivity.class).setup();
+        final ControllersActivity a = c.get();
+        final ViewGroup list = a.findViewById(R.id.rh_ctrl_list);
+        waitFor(() -> list.findViewWithTag("a0:ab:51:11:22:33") != null, "Controller-Liste geladen");
+        View pad = list.findViewWithTag("a0:ab:51:11:22:33");
+        TextView sub = pad.findViewWithTag("sub");
+        assertEquals("Spieler 1 · Wohnzimmer", sub.getText().toString());
+        assertNotNull(list.findViewWithTag("c4:cb:d1:44:55:66"));
+        // erster Controller ist rechts zu sehen, OK springt hinein
+        assertEquals("a0:ab:51:11:22:33", a.selectedAddr());
+        pad.requestFocus();
+        pad.performClick();
+        idle(100);
+        ViewGroup detail = a.findViewById(R.id.rh_ctrl_detail);
+        View slot = detail.findViewWithTag("slot");
+        assertNotNull(slot);
+        assertEquals(slot, a.getCurrentFocus());
+        // runter auf die Totzone, rechts erhöht um 2 %
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN));
+        View dz = detail.findViewWithTag("deadzone");
+        assertEquals(dz, a.getCurrentFocus());
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT));
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertEquals("‹  14 %  ›", ((TextView) dz.findViewWithTag("value")).getText().toString());
+        waitFor(() -> bodies.stream().anyMatch(b -> b.startsWith("PUT /api/tv/controllers/a0%3Aab%3A51%3A11%3A22%3A33")
+                && b.contains("\"deadzone\":0.14")), "Profil gespeichert");
+        // Tastenbelegung: Seite wechseln, Kreuz auf Kreis legen, zurück
+        View remap = detail.findViewWithTag("remap");
+        remap.requestFocus();
+        remap.performClick();
+        assertEquals(ControllersActivity.PAGE_REMAP, a.page());
+        View cross = detail.findViewWithTag("map_a");
+        assertEquals("✕ Kreuz", ((TextView) ((ViewGroup) cross).getChildAt(0)).getText().toString());
+        cross.requestFocus();
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertEquals("‹  ○ Kreis  ›", ((TextView) cross.findViewWithTag("value")).getText().toString());
+        waitFor(() -> bodies.stream().anyMatch(b -> b.contains("\"remap\":{\"a\":\"b\"}")), "Belegung gespeichert");
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK));
+        assertEquals(ControllersActivity.PAGE_DETAIL, a.page());
+        // Controller-Navigation über den Server: zurück in die Liste, hoch zum Koppeln, OK öffnet das Fenster
+        a.onServerEvent(nav("b"));
+        assertEquals(pad, a.getCurrentFocus());
+        a.onServerEvent(nav("up"));
+        assertEquals(list.findViewWithTag(ControllersActivity.TAG_PAIR), a.getCurrentFocus());
+        a.onServerEvent(nav("a"));
+        waitFor(() -> requests.contains("POST /api/tv/controllers/pairing"), "Kopplungsfenster angefragt");
+        waitFor(() -> ((TextView) list.findViewWithTag(ControllersActivity.TAG_PAIR).findViewWithTag("label"))
+                .getText().toString().equals("Koppeln läuft"), "Kopplungsfenster offen");
+        c.pause().stop().destroy();
+    }
+
+    @Test
+    public void gameMenuOpensOverStreamAndCloses() throws Exception {
+        LauncherActivity a = start();
+        JSONObject game = new JSONObject().put("id", "000000000002").put("title", "Banjo-Kazooie");
+        ServerLink.get().onServerEvent(new JSONObject().put("type", "overlay").put("open", true)
+                .put("game", game).put("has_state", false));
+        idle(100);
+        View v = GameMenu.visibleView();
+        assertNotNull(v);
+        assertTrue(GameMenu.isOpen());
+        assertEquals("Banjo-Kazooie", ((TextView) v.findViewById(R.id.rh_gm_title)).getText().toString());
+        waitFor(() -> bodies.stream().anyMatch(b -> b.contains("\"shown\"")), "Menü bestätigt");
+        // Laden ist ohne Spielstand gesperrt: runter springt von Speichern direkt zum RetroArch-Menü
+        assertEquals("close", GameMenu.selectedAction());
+        ServerLink.get().onServerEvent(nav("down"));
+        assertEquals("save", GameMenu.selectedAction());
+        ServerLink.get().onServerEvent(nav("down"));
+        assertEquals("menu", GameMenu.selectedAction());
+        // Startseite reagiert nicht, solange das Menü offen ist
+        String before = title(a);
+        ServerLink.get().onServerEvent(nav("right"));
+        assertEquals(before, title(a));
+        // Beenden braucht zweimal OK
+        ServerLink.get().onServerEvent(nav("down"));
+        ServerLink.get().onServerEvent(nav("a"));
+        idle(200);
+        assertTrue(bodies.stream().noneMatch(b -> b.contains("\"quit\"")));
+        // B schließt
+        ServerLink.get().onServerEvent(nav("b"));
+        waitFor(() -> GameMenu.visibleView() == null, "Menü geschlossen");
+        assertTrue(bodies.stream().anyMatch(b -> b.contains("\"close\"")));
     }
 
     @Test

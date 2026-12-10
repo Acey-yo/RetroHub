@@ -75,4 +75,67 @@
     <string name="rh_setup_rescan">Erneut suchen</string>
     <string name="rh_setup_checking">Prüfe %1$s …</string>
     <string name="rh_setup_failed">Unter %1$s antwortet kein RetroHub.</string>
+    <!-- Suche mit Bildschirmtastatur -->
+    <string name="rh_kb_hint">OK tippt · Y löscht · R1 Leerzeichen · B schließt</string>
+    <string name="rh_kb_result_one">1 Treffer</string>
+    <string name="rh_kb_results">%1$d Treffer</string>
+
+    <!-- Controller -->
+    <string name="rh_menu_controllers">Controller</string>
+    <string name="rh_ctrl_title">Controller</string>
+    <string name="rh_ctrl_hint_list">OK wählt · Zurück schließt</string>
+    <string name="rh_ctrl_hint_values">◀ ▶ ändert · Zurück zur Liste</string>
+    <string name="rh_ctrl_pair">Neuen Controller koppeln</string>
+    <string name="rh_ctrl_pair_sub">Kopplungsfenster für 2 Minuten öffnen%1$s</string>
+    <string name="rh_ctrl_pair_open">Koppeln läuft</string>
+    <string name="rh_ctrl_pair_open_sub">Noch %1$s · OK beendet</string>
+    <string name="rh_ctrl_pair_title">Neue Controller koppeln</string>
+    <string name="rh_ctrl_pair_intro">Neue Controller verbinden sich nur, solange das Kopplungsfenster offen ist. Bereits gekoppelte Controller verbinden sich immer.</string>
+    <string name="rh_ctrl_pair_now">Jetzt den Controller in den Kopplungsmodus bringen. Er taucht links auf, sobald er verbunden ist.</string>
+    <string name="rh_ctrl_pair_how">DualSense und DualShock 4: Create bzw. Share gedrückt halten, dann PS, bis die Lichtleiste schnell blinkt.
+Xbox: den kleinen Koppelknopf oben gedrückt halten, bis das Logo schnell blinkt.
+Switch Pro: den Sync-Knopf neben USB-C kurz drücken.
+8BitDo: Start halten, dann Pair drücken.</string>
+    <string name="rh_ctrl_input_offline">Input-Dienst läuft nicht</string>
+    <string name="rh_ctrl_no_receiver">Kein ESP32-Empfänger online</string>
+    <string name="rh_ctrl_empty">Noch kein Controller gekoppelt.</string>
+    <string name="rh_ctrl_new">Neuer Controller: %1$s</string>
+    <string name="rh_ctrl_player">Spieler %1$d</string>
+    <string name="rh_ctrl_no_slot">Kein Spieler frei</string>
+    <string name="rh_ctrl_none_connected">Kein Controller verbunden</string>
+    <string name="rh_ctrl_battery_unknown">Akku unbekannt</string>
+    <string name="rh_ctrl_slot">Spieler</string>
+    <string name="rh_ctrl_slot_auto">Automatisch</string>
+    <string name="rh_ctrl_deadzone">Stick-Totzone</string>
+    <string name="rh_ctrl_sensitivity">Stick-Empfindlichkeit</string>
+    <string name="rh_ctrl_trigger">Trigger-Schwelle</string>
+    <string name="rh_ctrl_rumble">Vibration</string>
+    <string name="rh_ctrl_off">Aus</string>
+    <string name="rh_ctrl_remap">Tastenbelegung</string>
+    <string name="rh_ctrl_remap_default">Standard</string>
+    <string name="rh_ctrl_remap_changed">%1$d Tasten geändert</string>
+    <string name="rh_ctrl_remap_intro">Links die Taste an „%1$s“, rechts die Taste, die das Spiel sieht.</string>
+    <string name="rh_ctrl_remap_reset">Belegung zurücksetzen</string>
+    <string name="rh_ctrl_test">Vibration testen</string>
+    <string name="rh_ctrl_rumble_off">Vibration ist ausgeschaltet.</string>
+    <string name="rh_ctrl_reset">Auf Standard zurücksetzen</string>
+    <string name="rh_ctrl_reset_done">Einstellungen zurückgesetzt.</string>
+    <string name="rh_ctrl_remove">Controller entfernen</string>
+    <string name="rh_ctrl_remove_confirm">Wirklich entfernen? Nochmal OK</string>
+    <string name="rh_ctrl_remove_old_fw">Empfänger mit Firmware vor 1.4 trennen ihn nur</string>
+    <string name="rh_ctrl_removed">„%1$s“ entfernt. Zum erneuten Verbinden neu koppeln.</string>
+    <string name="rh_ctrl_save_failed">Nicht gespeichert – Server nicht erreichbar.</string>
+
+    <!-- Menü im Spiel (PS-Taste) -->
+    <string name="rh_gm_paused">Pausiert</string>
+    <string name="rh_gm_resume">Weiterspielen</string>
+    <string name="rh_gm_save">Spielstand speichern</string>
+    <string name="rh_gm_saving">Speichere …</string>
+    <string name="rh_gm_load">Letzten Spielstand laden</string>
+    <string name="rh_gm_load_none">Noch kein Spielstand</string>
+    <string name="rh_gm_retroarch">RetroArch-Menü</string>
+    <string name="rh_gm_quit">Spiel beenden</string>
+    <string name="rh_gm_quit_confirm">Wirklich beenden? Nochmal OK</string>
+    <string name="rh_gm_controllers">Controller</string>
+    <string name="rh_gm_hint">B oder PS-Taste: weiterspielen</string>
 </resources>

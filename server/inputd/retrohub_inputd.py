@@ -35,8 +35,8 @@ except ImportError:  # erlaubt Tests ohne evdev
 # ------------------------------------------------------------------ Protokoll
 MAGIC = b"RH"
 VERSION = 1
-T_HELLO, T_STATE, T_INFO, T_HEARTBEAT, T_PONG, T_OTA_STATUS = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06
-T_ACK, T_RUMBLE, T_PLAYER, T_CMD, T_PING, T_OTA = 0x81, 0x82, 0x83, 0x84, 0x85, 0x86
+T_HELLO, T_STATE, T_INFO, T_HEARTBEAT, T_PONG, T_OTA_STATUS, T_KNOWN = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07
+T_ACK, T_RUMBLE, T_PLAYER, T_CMD, T_PING, T_OTA, T_FORGET_ONE = 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87
 CMD_ALLOW_NEW, CMD_FORGET, CMD_DISCONNECT, CMD_REBOOT = 1, 3, 4, 5
 
 HELLO = struct.Struct("<2sBB6s3BBBB24s")       # 40 Bytes
@@ -51,6 +51,8 @@ PING = struct.Struct("<2sBBI")                 # 8 Bytes, Antwort PONG gleich au
 OTA = struct.Struct("<2sBBHH")                 # 8 Bytes: HTTP-Port des Servers (ab Firmware 1.3)
 OTA_STATUS = struct.Struct("<2sBBBBHi")        # 12 Bytes: Zustand, Prozent, HTTP-Status, Fehler
 OTA_STATES = {0: "idle", 1: "running", 2: "done", 3: "failed"}
+KNOWN = struct.Struct("<2sBBBBH96s")           # 104 Bytes: gekoppelte Controller (ab Firmware 1.4)
+FORGET_ONE = struct.Struct("<2sBB6sH")         # 12 Bytes: einen Controller entkoppeln (ab Firmware 1.4)
 
 # Bluepad32-Bitmasken
 DPAD_UP, DPAD_DOWN, DPAD_RIGHT, DPAD_LEFT = 1, 2, 4, 8
@@ -166,6 +168,74 @@ def _stick(v: int) -> int:
     return max(-32768, min(32767, int(v) * 64))
 
 
+# ------------------------------------------------------------------ Profile (pro Controller)
+# Tasten, die umbelegt werden können (PS/Home bleibt fest – öffnet das RetroHub-Menü)
+REMAP_BITS = {"a": ("buttons", B_A), "b": ("buttons", B_B), "x": ("buttons", B_X), "y": ("buttons", B_Y),
+              "l1": ("buttons", B_L1), "r1": ("buttons", B_R1), "l2": ("buttons", B_L2), "r2": ("buttons", B_R2),
+              "l3": ("buttons", B_L3), "r3": ("buttons", B_R3), "select": ("misc", M_SELECT),
+              "start": ("misc", M_START)}
+REMAP_BUTTON_MASK = B_A | B_B | B_X | B_Y | B_L1 | B_R1 | B_L2 | B_R2 | B_L3 | B_R3
+REMAP_MISC_MASK = M_SELECT | M_START
+DEFAULT_PROFILE = {"remap": {}, "deadzone": 0.12, "sensitivity": 1.0, "trigger": 0.0, "rumble": 100}
+
+
+def apply_profile(st: dict, prof: dict) -> dict:
+    """Totzone, Empfindlichkeit, Trigger-Schwelle und Tastenbelegung auf Bluepad32-Rohwerte anwenden."""
+    dz = max(0.0, min(0.6, float(prof.get("deadzone", 0.12))))
+    gain = max(0.3, min(3.0, float(prof.get("sensitivity", 1.0))))
+    for a, b in (("lx", "ly"), ("rx", "ry")):
+        x, y = st[a] / 512.0, st[b] / 512.0
+        m = (x * x + y * y) ** 0.5
+        if m <= dz or m == 0:
+            st[a] = st[b] = 0
+            continue
+        # Totzone ohne Sprung: der Rest des Wegs wird auf den vollen Bereich gestreckt
+        scale = min(1.0, (m - dz) / (1.0 - dz) * gain) / m
+        st[a] = max(-512, min(511, int(round(x * scale * 512))))
+        st[b] = max(-512, min(511, int(round(y * scale * 512))))
+    thr = max(0.0, min(0.9, float(prof.get("trigger", 0.0))))
+    if thr > 0:
+        limit = thr * 1023
+        for axis, bit in (("brake", B_L2), ("throttle", B_R2)):
+            v = st[axis]
+            if v:
+                if v < limit:
+                    st[axis] = 0
+                    st["buttons"] &= ~bit
+                else:
+                    st[axis] = int((v - limit) * 1023 / (1023 - limit))
+                    st["buttons"] |= bit
+    remap = prof.get("remap") or {}
+    if remap:
+        buttons = st["buttons"] & ~REMAP_BUTTON_MASK
+        misc = st["misc"] & ~REMAP_MISC_MASK
+        brake = throttle = 0
+        for src, (field_, bit) in REMAP_BITS.items():
+            dst = remap.get(src, src)
+            if dst not in REMAP_BITS:
+                dst = src
+            if st[field_] & bit:
+                dfield, dbit = REMAP_BITS[dst]
+                if dfield == "buttons":
+                    buttons |= dbit
+                else:
+                    misc |= dbit
+        # analoge Trigger wandern mit ihrer Taste
+        for src, axis in (("l2", "brake"), ("r2", "throttle")):
+            dst = remap.get(src, src)
+            if dst == "l2":
+                brake = max(brake, st[axis])
+            elif dst == "r2":
+                throttle = max(throttle, st[axis])
+        st.update(buttons=buttons, misc=misc, brake=brake, throttle=throttle)
+    return st
+
+
+def scale_rumble(prof: dict, weak: int, strong: int) -> tuple[int, int]:
+    f = max(0, min(100, int(prof.get("rumble", 100)))) / 100
+    return int(weak * f), int(strong * f)
+
+
 # ------------------------------------------------------------------ Geräte-Modell
 @dataclass
 class Controller:
@@ -181,6 +251,11 @@ class Controller:
     last_seq: int = -1
     # Navigation
     held: dict = field(default_factory=dict)
+    # PS-Taste kurz gedrückt -> RetroHub-Menü im Spiel
+    home_down: float | None = None
+    home_clean: bool = False
+    # nach dem Menü erst wieder ans Spiel, wenn alle Tasten losgelassen sind
+    suppress: bool = False
 
     @property
     def key(self) -> str:
@@ -207,6 +282,9 @@ class Esp32:
     pings: deque = field(default_factory=lambda: deque(maxlen=30))
     # Firmware-Update übers Netzwerk: {"state", "percent", "error", "from", "since"}
     ota: dict | None = None
+    # gekoppelte Controller laut ESP32 (ab Firmware 1.4, sonst None) und offenes Kopplungsfenster
+    known: list | None = None
+    pairing_left: int = 0
 
     def ctrl(self, idx: int) -> Controller:
         if idx not in self.controllers:
@@ -228,6 +306,7 @@ NAV_BUTTONS = (("a", "buttons", B_A), ("b", "buttons", B_B), ("x", "buttons", B_
                ("l1", "buttons", B_L1), ("r1", "buttons", B_R1), ("start", "misc", M_START),
                ("select", "misc", M_SELECT), ("home", "misc", M_SYSTEM))
 NAV_DELAY, NAV_REPEAT = 0.40, 0.11
+HOME_TAP_MAX = 0.6  # Sekunden: kürzer gedrückt (ohne andere Taste) = RetroHub-Menü
 
 
 class Daemon(asyncio.DatagramProtocol):
@@ -239,7 +318,10 @@ class Daemon(asyncio.DatagramProtocol):
         self.esps: dict[str, Esp32] = {}
         self.pads = [VirtualPad(i + 1, self.send_rumble, dry_run) for i in range(n_pads)]
         self.clients: set[asyncio.StreamWriter] = set()
-        self.cfg = {"allow_new": True, "nav": True, "deadzone": 0.12, "fixed_slots": {}}
+        self.cfg = {"allow_new": False, "nav": True, "deadzone": 0.12, "fixed_slots": {}, "profiles": {},
+                    "capture": False}
+        # entkoppelte Controller: meldet ein (offline gewesener) ESP32 sie noch, wird erneut entkoppelt
+        self.forgotten: set[str] = set()
         self._status_dirty = True
 
     # ---------- UDP ----------
@@ -263,6 +345,8 @@ class Daemon(asyncio.DatagramProtocol):
                 self._on_pong(data, addr)
             elif kind == T_OTA_STATUS and len(data) >= OTA_STATUS.size:
                 self._on_ota_status(data, addr)
+            elif kind == T_KNOWN and len(data) >= KNOWN.size:
+                self._on_known(data, addr)
         except struct.error as exc:
             log.debug("Defektes Paket von %s: %s", addr, exc)
 
@@ -328,6 +412,7 @@ class Daemon(asyncio.DatagramProtocol):
         c.connected, c.battery, c.ctype = bool(connected), battery, ctype
         c.bt_addr, c.model = mac_str(bt), cstr(model) or CONTROLLER_TYPES.get(ctype, f"Typ {ctype}")
         if c.connected and not was:
+            self.forgotten.discard(c.bt_addr)  # neu gekoppelt
             self._assign(c)
             log.info("Controller verbunden: %s (%s) -> Spieler %s", c.model, c.bt_addr, c.pad)
         elif not c.connected and was:
@@ -359,12 +444,34 @@ class Daemon(asyncio.DatagramProtocol):
             self._assign(c)
             self._status_dirty = True
         st = dict(dpad=dpad, buttons=buttons, misc=misc, lx=lx, ly=ly, rx=rx, ry=ry, brake=brake, throttle=throttle)
-        st = self._deadzone(st)
+        st = apply_profile(st, self.profile(c.bt_addr))
+        nav = self.nav_active
+        self._home_tap(c, st, nav)
         if c.pad:
-            self.pads[c.pad - 1].emit(st)
-        if self.cfg["nav"]:
+            if self.cfg["capture"]:
+                pass  # RetroHub-Menü offen: Eingaben gehen nur ans Menü
+            elif c.suppress:
+                if not (st["buttons"] or st["misc"] or st["dpad"]):
+                    c.suppress = False
+                    self.pads[c.pad - 1].emit(st)
+            else:
+                self.pads[c.pad - 1].emit(st)
+        if nav:
             self._nav_update(c, st)
         c.last_state = st
+
+    def _on_known(self, data: bytes, addr) -> None:
+        esp = self._esp_for(addr)
+        if not esp:
+            return
+        _, _, _, count, _r, left, raw = KNOWN.unpack_from(data)
+        known = [mac_str(raw[i * 6:i * 6 + 6]) for i in range(min(count, 16))]
+        for a in known:
+            if a in self.forgotten:
+                self._send_forget(esp, a)
+        if known != esp.known or (left > 0) != (esp.pairing_left > 0):
+            self._status_dirty = True
+        esp.known, esp.pairing_left = known, left
 
     def _on_pong(self, data: bytes, addr) -> None:
         esp = self._esp_for(addr)
@@ -418,12 +525,30 @@ class Daemon(asyncio.DatagramProtocol):
         return {"rtt_ms": esp.rtts[-1], "rtt_median": vals[len(vals) // 2], "rtt_max": vals[-1],
                 "rtt_loss": round(max(0, sent - answered) * 100 / sent)}
 
-    def _deadzone(self, st: dict) -> dict:
-        dz = int(512 * float(self.cfg.get("deadzone", 0.12)))
-        for a, b in (("lx", "ly"), ("rx", "ry")):
-            if abs(st[a]) < dz and abs(st[b]) < dz:
-                st[a] = st[b] = 0
-        return st
+    def profile(self, bt_addr: str) -> dict:
+        prof = (self.cfg.get("profiles") or {}).get(bt_addr)
+        if prof:
+            return prof
+        return {**DEFAULT_PROFILE, "deadzone": float(self.cfg.get("deadzone", 0.12))}
+
+    @property
+    def nav_active(self) -> bool:
+        return bool(self.cfg["nav"] or self.cfg["capture"])
+
+    def _home_tap(self, c: Controller, st: dict, nav: bool) -> None:
+        """PS-Taste kurz und allein gedrückt (im Spiel) -> Server öffnet das RetroHub-Menü."""
+        home = bool(st["misc"] & M_SYSTEM)
+        was = bool((c.last_state or {}).get("misc", 0) & M_SYSTEM)
+        if home and not was:
+            c.home_down = None if nav else time.monotonic()
+            c.home_clean = True
+        elif home:
+            if st["buttons"] or st["dpad"] or st["misc"] & ~M_SYSTEM:
+                c.home_clean = False  # Kombination (z. B. PS + X) gehört RetroArch
+        elif was and c.home_down is not None:
+            if c.home_clean and time.monotonic() - c.home_down <= HOME_TAP_MAX and not self.nav_active:
+                self._broadcast({"type": "home_tap", "pad": c.pad, "bt_addr": c.bt_addr})
+            c.home_down = None
 
     # ---------- Slots ----------
     def _assign(self, c: Controller) -> None:
@@ -457,17 +582,37 @@ class Daemon(asyncio.DatagramProtocol):
         if self.transport and esp.online:
             self.transport.sendto(CMD.pack(MAGIC, VERSION, T_CMD, cmd, arg), esp.addr)
 
+    def _send_forget(self, esp: Esp32, bt_addr: str) -> None:
+        if self.transport and esp.online:
+            raw = bytes(int(x, 16) for x in bt_addr.split(":"))
+            self.transport.sendto(FORGET_ONE.pack(MAGIC, VERSION, T_FORGET_ONE, raw, 0), esp.addr)
+
+    def forget_controller(self, bt_addr: str) -> None:
+        """Einen Controller auf allen Empfängern entkoppeln (Firmware ab 1.4), ältere trennen ihn nur."""
+        bt_addr = bt_addr.lower()
+        self.forgotten.add(bt_addr)
+        for esp in self.esps.values():
+            self._send_forget(esp, bt_addr)
+            for c in esp.controllers.values():
+                if c.connected and c.bt_addr == bt_addr:
+                    self._send_cmd(esp, CMD_DISCONNECT, c.idx)
+            if esp.known and bt_addr in esp.known:
+                esp.known = [a for a in esp.known if a != bt_addr]
+        self._status_dirty = True
+
     def _send_player(self, c: Controller) -> None:
         if not self.transport or not c.esp.online:
             return
         r, g, b = PLAYER_COLORS.get(c.pad or 0, (0, 0, 0))
         self.transport.sendto(PLAYER.pack(MAGIC, VERSION, T_PLAYER, c.idx, c.pad or 0, r, g, b), c.esp.addr)
 
-    def send_rumble(self, pad: int, weak: int, strong: int, ms: int) -> None:
+    def send_rumble(self, pad: int, weak: int, strong: int, ms: int, force: bool = False) -> None:
         for esp in self.esps.values():
             for c in esp.controllers.values():
                 if c.pad == pad and c.connected and esp.online and self.transport:
-                    self.transport.sendto(RUMBLE.pack(MAGIC, VERSION, T_RUMBLE, c.idx, weak, strong, 0, ms), esp.addr)
+                    w, s = (weak, strong) if force else scale_rumble(self.profile(c.bt_addr), weak, strong)
+                    if (w or s) or not (weak or strong):
+                        self.transport.sendto(RUMBLE.pack(MAGIC, VERSION, T_RUMBLE, c.idx, w, s, 0, ms), esp.addr)
 
     # ---------- Navigation für die Couch-Oberfläche ----------
     def _nav_emit(self, action: str, c: Controller) -> None:
@@ -500,7 +645,7 @@ class Daemon(asyncio.DatagramProtocol):
     async def nav_repeat_loop(self) -> None:
         while True:
             await asyncio.sleep(0.03)
-            if not self.cfg["nav"]:
+            if not self.nav_active:
                 continue
             now = time.monotonic()
             for esp in self.esps.values():
@@ -550,15 +695,17 @@ class Daemon(asyncio.DatagramProtocol):
                 "id": esp.id, "name": esp.name, "ip": esp.addr[0], "fw": esp.fw, "link": esp.link, "rssi": esp.rssi,
                 "online": esp.online, "uptime": esp.uptime, "free_heap": esp.free_heap, **self._rtt_stats(esp),
                 "ota": {k: v for k, v in esp.ota.items() if k != "since"} if esp.ota else None,
-                "allow_new": not bool(esp.flags & FLAG_LOCKED),
+                "allow_new": not bool(esp.flags & FLAG_LOCKED), "pairing_left": esp.pairing_left,
+                "known": esp.known,
                 "controllers": [{"index": c.idx, "connected": c.connected, "model": c.model, "bt_addr": c.bt_addr,
-                                 "battery": c.battery, "pad": c.pad} for c in esp.controllers.values() if c.connected],
+                                 "battery": c.battery, "pad": c.pad, "ctype": c.ctype}
+                                for c in esp.controllers.values() if c.connected],
             })
         pads = [{"pad": p.index, "active": p.ui is not None,
                  "owner": next((f"{c.model} ({c.bt_addr})" for esp in self.esps.values()
                                 for c in esp.controllers.values() if c.pad == p.index), None)}
                 for p in self.pads]
-        return {"type": "status", "esp32": esps, "pads": pads}
+        return {"type": "status", "esp32": esps, "pads": pads, "capture": self.cfg["capture"]}
 
     # ---------- Steuer-Socket ----------
     def _broadcast(self, msg: dict) -> None:
@@ -587,17 +734,28 @@ class Daemon(asyncio.DatagramProtocol):
     def _command(self, msg: dict) -> None:
         cmd = msg.get("cmd")
         if cmd == "config":
-            old_allow = self.cfg["allow_new"]
-            for k in ("allow_new", "nav", "deadzone", "fixed_slots"):
+            old_allow, old_capture = self.cfg["allow_new"], self.cfg["capture"]
+            for k in ("allow_new", "nav", "deadzone", "fixed_slots", "profiles", "capture"):
                 if k in msg:
                     self.cfg[k] = msg[k]
-            if not self.cfg["nav"]:
+            if self.cfg["capture"] != old_capture:
+                for esp in self.esps.values():
+                    for c in esp.controllers.values():
+                        if self.cfg["capture"]:
+                            if c.pad:
+                                self.pads[c.pad - 1].neutral()
+                        else:
+                            c.suppress = True
+                self._status_dirty = True
+            if not self.nav_active:
                 for esp in self.esps.values():
                     for c in esp.controllers.values():
                         c.held.clear()
             if old_allow != self.cfg["allow_new"]:
                 for esp in self.esps.values():
                     self._send_cmd(esp, CMD_ALLOW_NEW, 1 if self.cfg["allow_new"] else 0)
+        elif cmd == "forget_controller":
+            self.forget_controller(str(msg["bt_addr"]))
         elif cmd == "esp32":
             esp = self.esps.get(msg["id"])
             if not esp:
@@ -614,7 +772,16 @@ class Daemon(asyncio.DatagramProtocol):
             elif action == "disconnect" and msg.get("index") is not None:
                 self._send_cmd(esp, CMD_DISCONNECT, int(msg["index"]))
         elif cmd == "rumble_test":
-            self.send_rumble(int(msg["pad"]), 160, 255, 400)
+            if msg.get("bt_addr"):
+                # mit der Stärke aus dem (ggf. noch ungespeicherten) Profil testen
+                prof = {**self.profile(msg["bt_addr"]), **({"rumble": msg["rumble"]} if "rumble" in msg else {})}
+                w, s = scale_rumble(prof, 160, 255)
+                for esp in self.esps.values():
+                    for c in esp.controllers.values():
+                        if c.connected and c.bt_addr == msg["bt_addr"] and esp.online and self.transport and (w or s):
+                            self.transport.sendto(RUMBLE.pack(MAGIC, VERSION, T_RUMBLE, c.idx, w, s, 0, 400), esp.addr)
+            else:
+                self.send_rumble(int(msg["pad"]), 160, 255, 400, force=True)
 
     # ---------- Start ----------
     async def run(self) -> None:

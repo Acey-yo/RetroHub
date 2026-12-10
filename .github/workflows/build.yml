@@ -39,7 +39,7 @@ jobs:
       - name: APK prüfen
         run: |
           AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)aapt2"
-          "$AAPT2" dump badging retrohub-tv.apk | grep -E "^(package|launchable-activity|leanback-launchable|application-label:|minSdkVersion|targetSdkVersion|native-code)"
+          "$AAPT2" dump badging retrohub-tv.apk | grep -E "^(package|launchable-activity|leanback-launchable|application-label:|application-icon-320|minSdkVersion|targetSdkVersion|native-code)"
       - uses: actions/upload-artifact@v4
         with:
           name: tvapp
