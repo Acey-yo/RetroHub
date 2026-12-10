@@ -59,7 +59,7 @@ public class LauncherActivityTest {
 
     private ServerSocket server;
     private Thread serverThread;
-    private final List<String> requests = new CopyOnWriteArrayList<>();
+    final List<String> requests = new CopyOnWriteArrayList<>();
     private final List<String> bodies = new CopyOnWriteArrayList<>();
 
     @Before
@@ -168,12 +168,12 @@ public class LauncherActivityTest {
                 .put("session", new JSONObject().put("state", "idle"));
     }
 
-    private static void idle(long ms) {
+    static void idle(long ms) {
         ShadowLooper looper = Shadow.extract(Looper.getMainLooper());
         looper.idleFor(ms, TimeUnit.MILLISECONDS);
     }
 
-    private static void waitFor(java.util.function.BooleanSupplier cond, String what) throws InterruptedException {
+    static void waitFor(java.util.function.BooleanSupplier cond, String what) throws InterruptedException {
         for (int i = 0; i < 100; i++) {
             idle(50);
             if (cond.getAsBoolean()) {
@@ -184,7 +184,7 @@ public class LauncherActivityTest {
         throw new AssertionError("Zeitüberschreitung: " + what);
     }
 
-    private static void press(LauncherActivity a, int keyCode) {
+    static void press(LauncherActivity a, int keyCode) {
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyCode));
         idle(250);
@@ -194,7 +194,7 @@ public class LauncherActivityTest {
         return a.getWindow().getDecorView().findFocus();
     }
 
-    private static JSONObject controllers() throws Exception {
+    static JSONObject controllers() throws Exception {
         JSONObject profile = new JSONObject().put("remap", new JSONObject()).put("deadzone", 0.12)
                 .put("sensitivity", 1.0).put("trigger", 0.0).put("rumble", 100);
         JSONArray list = new JSONArray()
@@ -214,7 +214,7 @@ public class LauncherActivityTest {
         return ((TextView) a.findViewById(R.id.rh_title)).getText().toString();
     }
 
-    private LauncherActivity start() throws InterruptedException {
+    LauncherActivity start() throws InterruptedException {
         ActivityController<LauncherActivity> c = Robolectric.buildActivity(LauncherActivity.class).setup();
         final LauncherActivity a = c.get();
         final VerticalGridView grid = a.findViewById(R.id.rh_grid);
@@ -223,7 +223,7 @@ public class LauncherActivityTest {
             waitFor(() -> grid.getChildCount() > 0, "Raster ausgelegt");
         } catch (AssertionError e) {
             throw new AssertionError(e.getMessage() + " – Raster " + grid.getWidth() + "x" + grid.getHeight()
-                    + ", Kinder " + grid.getChildCount() + ", Fokus " + a.getCurrentFocus()
+                    + ", Kinder " + grid.getChildCount() + ", Fokus " + a.getWindow().getDecorView().findFocus()
                     + ", Touch " + grid.isInTouchMode(), e);
         }
         // Robolectric startet im Touch-Modus, der Fire TV nicht: wie nach dem ersten Tastendruck
@@ -373,7 +373,7 @@ public class LauncherActivityTest {
         assertEquals(19, OnScreenKeyboard.neighbour(19, View.FOCUS_RIGHT));
     }
 
-    private static JSONObject nav(String action) throws Exception {
+    static JSONObject nav(String action) throws Exception {
         return new JSONObject().put("type", "nav").put("action", action);
     }
 
@@ -445,12 +445,12 @@ public class LauncherActivityTest {
                 + " attached=" + slot.isAttachedToWindow() + " shown=" + slot.isShown()
                 + " detail.hasFocus=" + detail.hasFocus() + " list.hasFocus=" + list.hasFocus()
                 + " decorFocus=" + a.getWindow().getDecorView().findFocus()
-                + " selected=" + a.selectedAddr() + " page=" + a.page(), slot, a.getCurrentFocus());
+                + " selected=" + a.selectedAddr() + " page=" + a.page(), slot, a.getWindow().getDecorView().findFocus());
         // runter auf die Totzone, rechts erhöht um 2 %
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN));
         View dz = detail.findViewWithTag("deadzone");
-        assertEquals(dz, a.getCurrentFocus());
+        assertEquals(dz, a.getWindow().getDecorView().findFocus());
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT));
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT));
         assertEquals("‹  14 %  ›", ((TextView) dz.findViewWithTag("value")).getText().toString());
@@ -471,9 +471,9 @@ public class LauncherActivityTest {
         assertEquals(ControllersActivity.PAGE_DETAIL, a.page());
         // Controller-Navigation über den Server: zurück in die Liste, hoch zum Koppeln, OK öffnet das Fenster
         a.onServerEvent(nav("b"));
-        assertEquals(pad, a.getCurrentFocus());
+        assertEquals(pad, a.getWindow().getDecorView().findFocus());
         a.onServerEvent(nav("up"));
-        assertEquals(list.findViewWithTag(ControllersActivity.TAG_PAIR), a.getCurrentFocus());
+        assertEquals(list.findViewWithTag(ControllersActivity.TAG_PAIR), a.getWindow().getDecorView().findFocus());
         a.onServerEvent(nav("a"));
         waitFor(() -> requests.contains("POST /api/tv/controllers/pairing"), "Kopplungsfenster angefragt");
         waitFor(() -> ((TextView) list.findViewWithTag(ControllersActivity.TAG_PAIR).findViewWithTag("label"))

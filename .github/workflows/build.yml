@@ -44,6 +44,13 @@ jobs:
         with:
           name: tvapp
           path: retrohub-tv.apk
+      # Bildschirmfotos der Oberfläche aus den Tests (zum Anschauen ohne Fernseher)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tvapp-screenshots
+          path: tvapp/build/moonlight/app/build/screenshots/
+          if-no-files-found: ignore
 
   firmware:
     runs-on: ubuntu-latest

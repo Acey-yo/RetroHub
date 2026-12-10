@@ -300,7 +300,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
             return false;
         }
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
-            View f = getCurrentFocus();
+            View f = focused();
             if (f == null) {
                 focusTag(list, selected == null ? TAG_PAIR : selected);
             } else {
@@ -314,7 +314,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
     }
 
     private void back() {
-        View f = getCurrentFocus();
+        View f = focused();
         boolean inDetail = f != null && isInside(f, detail);
         if (inDetail && page == PAGE_REMAP) {
             page = PAGE_DETAIL;
@@ -327,6 +327,11 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
             return;
         }
         finish();
+    }
+
+    /** Fokussierte Ansicht (über das Fenster, wie in der Startseite). */
+    private View focused() {
+        return getWindow().getDecorView().findFocus();
     }
 
     private static boolean isInside(View v, View parent) {
@@ -349,7 +354,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
 
     // ------------------------------------------------------------------ Linke Liste
     private void renderList() {
-        View f = getCurrentFocus();
+        View f = focused();
         Object focusedTag = f != null && isInside(f, list) ? f.getTag() : null;
         list.removeAllViews();
         String pairSub;
@@ -385,7 +390,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
         }
         if (focusedTag != null) {
             focusTag(list, focusedTag.toString());
-        } else if (getCurrentFocus() == null) {
+        } else if (focused() == null) {
             focusTag(list, selected == null ? TAG_PAIR : selected);
         }
     }
@@ -466,7 +471,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
 
     // ------------------------------------------------------------------ Rechte Seite
     private void renderDetail() {
-        View f = getCurrentFocus();
+        View f = focused();
         Object focusedTag = f != null && isInside(f, detail) ? f.getTag() : null;
         detail.removeAllViews();
         Controllers.Item c = selected == null ? null : Controllers.find(items, selected);
