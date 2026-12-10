@@ -238,3 +238,27 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .pick:hover, .pick:focus-visible { border-color: var(--accent, #5b4bd6); outline: none; }
 .pick img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; background: #f1f2f5; border-radius: 4px; }
 .pick span { font-size: .75rem; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+
+/* ---------- Controller ---------- */
+.ctrl.off .title, .ctrl.off .sub { color: var(--ink-2); }
+.battery { display: flex; align-items: center; gap: .4rem; min-width: 5.6rem; justify-content: flex-end; }
+.bat { position: relative; display: inline-block; width: 1.9rem; height: .95rem; border: 2px solid var(--ink); border-radius: 4px; padding: 1px; }
+.bat::after { content: ""; position: absolute; right: -5px; top: 25%; width: 3px; height: 50%; border-radius: 0 2px 2px 0; background: var(--ink); }
+.bat i { display: block; height: 100%; border-radius: 2px; background: var(--ok); }
+.bat.low { border-color: var(--bad); }
+.bat.low::after, .bat.low i { background: var(--bad); }
+.bat-pct { font-variant-numeric: tabular-nums; font-size: .92rem; min-width: 2.8rem; text-align: right; }
+.tag { display: inline-block; font-size: .75rem; font-weight: 600; color: var(--accent); background: #f1edff; border-radius: 4px; padding: .05rem .4rem; vertical-align: .1em; }
+.pairing.open { background: #f4fbf6; }
+.dot.pulse { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dot.pulse { animation: none; } }
+.ctrl-editor { padding: .2rem 1rem 1rem; border-top: 1px dashed var(--line); background: #fafafc; }
+.ctrl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); column-gap: 1.4rem; }
+.ctrl-grid output { float: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ctrl-grid input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; border: 0; background: none; }
+.ctrl-sub { margin: 1.2rem 0 .2rem; font-size: 1rem; }
+.remap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .5rem 1.2rem; margin-top: .6rem; }
+.remap { display: grid; grid-template-columns: 7.5rem 1fr; align-items: center; gap: .5rem; font-size: .92rem; }
+.remap span { font-weight: 600; }
+.editor-actions { margin-top: 1rem; justify-content: flex-end; }

@@ -8,8 +8,8 @@
 #include "freertos/task.h"
 
 #define RH_FW_MAJOR 1
-#define RH_FW_MINOR 3
-#define RH_FW_PATCH 3
+#define RH_FW_MINOR 4
+#define RH_FW_PATCH 0
 
 #define RH_MAX_CTRL CONFIG_BLUEPAD32_MAX_DEVICES
 
@@ -25,12 +25,14 @@ enum {
     RH_T_HEARTBEAT = 0x04,
     RH_T_PONG = 0x05,
     RH_T_OTA_STATUS = 0x06,
+    RH_T_KNOWN = 0x07,
     RH_T_ACK = 0x81,
     RH_T_RUMBLE = 0x82,
     RH_T_PLAYER = 0x83,
     RH_T_CMD = 0x84,
     RH_T_PING = 0x85,
     RH_T_OTA = 0x86,
+    RH_T_FORGET_ONE = 0x87,
 };
 
 enum {
@@ -145,6 +147,23 @@ typedef struct __attribute__((packed)) {
     int32_t error;  // 0 oder esp_err_t; -1 Verbindung, -2 HTTP, -3 unvollständig
 } rh_ota_status_t;
 
+// Gekoppelte Controller ESP32 -> Server (ab Firmware 1.4): bei Änderung und nach dem Anmelden
+#define RH_KNOWN_MAX 16
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint8_t count;
+    uint8_t reserved;
+    uint16_t pairing_left_s;  // verbleibende Sekunden im Kopplungsfenster, 0 = geschlossen
+    uint8_t addr[RH_KNOWN_MAX][6];
+} rh_known_t;  // 104 Bytes
+
+// Einen einzelnen Controller entkoppeln Server -> ESP32 (ab Firmware 1.4)
+typedef struct __attribute__((packed)) {
+    rh_hdr_t h;
+    uint8_t addr[6];
+    uint16_t reserved;
+} rh_forget_one_t;  // 12 Bytes
+
 _Static_assert(sizeof(rh_hello_t) == 40, "HELLO-Größe");
 _Static_assert(sizeof(rh_state_t) == 24, "STATE-Größe");
 _Static_assert(sizeof(rh_info_t) == 48, "INFO-Größe");
@@ -152,6 +171,8 @@ _Static_assert(sizeof(rh_heartbeat_t) == 22, "HEARTBEAT-Größe");
 _Static_assert(sizeof(rh_ping_t) == 8, "PING-Größe");
 _Static_assert(sizeof(rh_ota_t) == 8, "OTA-Größe");
 _Static_assert(sizeof(rh_ota_status_t) == 12, "OTA-STATUS-Größe");
+_Static_assert(sizeof(rh_known_t) == 104, "KNOWN-Größe");
+_Static_assert(sizeof(rh_forget_one_t) == 12, "FORGET-ONE-Größe");
 
 // ------------------------------------------------------------------ Controller-Zustand
 typedef struct {
@@ -173,6 +194,12 @@ extern rh_ctrl_t g_ctrl[RH_MAX_CTRL];
 extern portMUX_TYPE g_ctrl_mux;
 extern TaskHandle_t g_net_task;
 extern volatile bool g_allow_new;
+// Liste der gekoppelten Controller hat sich geändert -> Netzwerk-Task meldet sie dem Server
+extern volatile bool g_known_dirty;
+// Kopie der gekoppelten Controller (thread-sicher), Rückgabe: Anzahl
+int rh_known_snapshot(uint8_t out[RH_KNOWN_MAX][6]);
+// Restzeit des Kopplungsfensters in Sekunden (0 = geschlossen)
+uint16_t rh_pairing_left_s(void);
 
 // Aufträge vom Netzwerk an den Bluetooth-Thread
 typedef enum {
@@ -181,6 +208,7 @@ typedef enum {
     RH_BT_DISCONNECT,
     RH_BT_FORGET,
     RH_BT_ALLOW_NEW,
+    RH_BT_FORGET_ONE,
 } rh_bt_op_t;
 
 typedef struct {
@@ -188,6 +216,7 @@ typedef struct {
     uint8_t idx;
     uint8_t a, b, c, d;
     uint16_t ms;
+    uint8_t addr[6];
 } rh_bt_cmd_t;
 
 // Thread-sicher: aus dem Netzwerk-Task aufrufen

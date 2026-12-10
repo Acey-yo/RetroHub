@@ -237,7 +237,9 @@ install -m 644 "$APP/server/deploy/systemd/system/"*.service /etc/systemd/system
 install -m 644 "$APP/server/deploy/systemd/user/"*.service /etc/systemd/user/
 systemctl daemon-reload
 systemctl enable --now retrohub-udev-bridge.service || warn "udev-Brücke nicht aktiv (Host-Mount /mnt/host-udev fehlt?)"
-systemctl enable --now retrohub-inputd.service
+systemctl enable retrohub-inputd.service
+# bei Updates neu starten, sonst läuft der alte Input-Daemon weiter
+systemctl restart retrohub-inputd.service
 
 systemctl start "user@$USER_ID.service"
 for i in $(seq 1 20); do [ -S "/run/user/$USER_ID/bus" ] && break; sleep 0.5; done

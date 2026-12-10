@@ -18,10 +18,12 @@ from pydantic import BaseModel
 
 from . import __version__, retroarch
 from .config import DATA_DIR, WEB_DIR, Settings
+from .controllers import ControllerRegistry, PairingWindow, norm_addr, registry_path
 from .covers import Covers
 from .events import EventHub
 from .inputlink import InputLink
 from .library import Library
+from .overlay import Overlay
 from .session import SessionManager, apply_output, chromium_binary, runtime_dir
 from .sunshine import Sunshine, SunshineError
 from .systems import BY_ID, SYSTEMS
@@ -35,6 +37,9 @@ covers = Covers(settings, library)
 session = SessionManager(settings, library, events, DATA_DIR / "logs")
 sunshine = Sunshine(settings)
 inputlink = InputLink(events)
+registry = ControllerRegistry(registry_path(DATA_DIR), settings)
+pairing = PairingWindow(inputlink, events)
+overlay = Overlay(session, inputlink, events, settings, has_viewer=lambda: _tv_clients > 0)
 ADMIN_TOKEN = os.environ.get("RETROHUB_ADMIN_TOKEN", "")
 REPO = os.environ.get("RETROHUB_REPO", "Acey-yo/RetroHub")
 DOWNLOAD_DIR = DATA_DIR / "download"
@@ -113,6 +118,7 @@ async def _session_follower() -> None:
             if ev.get("type") != "session":
                 continue
             await inputlink.configure(settings.section("input"), ev.get("state") == "playing")
+            await overlay.session_changed(ev.get("state"))
             if not ev.get("stream_active") and sunshine.restart_pending:
                 await sunshine.restart()
     finally:
@@ -145,9 +151,28 @@ def _start_cover_fetch(system: str | None = None) -> bool:
     return True
 
 
+def _on_controller_status(status: dict) -> dict:
+    """Jeder Status vom Input-Daemon: Controller-Liste pflegen, neue melden."""
+    before = set(registry.profiles())
+    for c in registry.observe(status):
+        name = c.get("model") or "Controller"
+        log.info("Neuer Controller gekoppelt: %s (%s)", name, c["bt_addr"])
+        events.publish({"type": "controller_new", "bt_addr": c["bt_addr"], "name": name})
+    if set(registry.profiles()) != before:
+        asyncio.create_task(inputlink.set_profiles(registry.profiles()))
+    return {"list": registry.list(), "pairing": pairing.snapshot()}
+
+
+async def _on_home_tap(msg: dict) -> None:
+    await overlay.home_tap(msg.get("pad"))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    inputlink.on_status = _on_controller_status
+    inputlink.on_home_tap = _on_home_tap
     inputlink.start()
+    await inputlink.set_profiles(registry.profiles())
     await inputlink.configure(settings.section("input"), False)
     await apply_output(settings, DATA_DIR)
     follower = asyncio.create_task(_session_follower())
@@ -198,6 +223,27 @@ class Esp32Cmd(BaseModel):
 
 class RumbleBody(BaseModel):
     pad: int
+
+
+class PairingBody(BaseModel):
+    open: bool = True
+    seconds: int | None = None
+
+
+class ControllerBody(BaseModel):
+    name: str | None = None
+    profile: dict | None = None
+    reset_profile: bool = False
+    slot: int | None = None      # 0 = automatisch, 1..4 = fester Spieler
+    set_slot: bool = False
+
+
+class ControllerRumbleBody(BaseModel):
+    rumble: int | None = None
+
+
+class OverlayBody(BaseModel):
+    action: str
 
 
 class TvPairBody(BaseModel):
@@ -402,13 +448,23 @@ async def stream_wait(timeout: float = 25):
     return session.snapshot()
 
 
+_tv_clients = 0
+
+
 @app.websocket("/ws")
 async def ws(websocket: WebSocket):
+    global _tv_clients
     await websocket.accept()
     q = events.subscribe()
+    tv = websocket.query_params.get("client") == "tv"
+    if tv:
+        _tv_clients += 1
     try:
         await websocket.send_json({"type": "session", **session.snapshot()})
-        await websocket.send_json({"type": "controllers", **inputlink.status})
+        await websocket.send_json({"type": "controllers", **inputlink.status, "list": registry.list(),
+                                   "pairing": pairing.snapshot()})
+        if overlay.open:
+            await websocket.send_json({"type": "overlay", **overlay.snapshot()})
         while True:
             ev = await q.get()
             await websocket.send_json(ev)
@@ -416,6 +472,8 @@ async def ws(websocket: WebSocket):
         pass
     finally:
         events.unsubscribe(q)
+        if tv:
+            _tv_clients -= 1
 
 
 # ---------------------------------------------------------------- Admin
@@ -436,6 +494,7 @@ async def put_settings(patch: dict):
             if "core" in val and val["core"] not in [c.id for c in BY_ID[sid].cores]:
                 raise HTTPException(400, f"Unbekannter Core {val['core']}")
     data = settings.update(patch)
+    await inputlink.set_profiles(registry.profiles())  # Standard-Totzone kann sich geändert haben
     await inputlink.configure(data["input"], session.state == "playing")
     if "stream" in patch:
         await apply_output(settings, DATA_DIR)
@@ -583,7 +642,134 @@ async def sunshine_apply():
 
 @app.get("/api/controllers")
 async def controllers():
-    return {**inputlink.status, "firmware_latest": _firmware_latest()}
+    return {**inputlink.status, "firmware_latest": _firmware_latest(), "list": registry.list(),
+            "pairing": pairing.snapshot()}
+
+
+def _controllers_overview() -> dict:
+    esps = inputlink.status.get("esp32", [])
+    return {"online": inputlink.status.get("online", False), "controllers": registry.list(),
+            "pairing": pairing.snapshot(), "receivers": sum(1 for e in esps if e.get("online")),
+            "receivers_old": sum(1 for e in esps if e.get("online") and e.get("known") is None)}
+
+
+def _addr_or_404(addr: str) -> str:
+    a = norm_addr(addr)
+    if not a or not registry.get(a):
+        raise HTTPException(404, "Controller nicht gefunden")
+    return a
+
+
+async def _pairing(body: PairingBody) -> dict:
+    if body.open and not inputlink.status.get("online"):
+        raise HTTPException(503, "Input-Daemon nicht erreichbar")
+    return await (pairing.open(body.seconds) if body.open else pairing.close())
+
+
+async def _controller_update(addr: str, body: ControllerBody) -> dict:
+    a = _addr_or_404(addr)
+    registry.update(a, name=body.name, profile=body.profile, reset_profile=body.reset_profile)
+    if body.set_slot:
+        fixed = dict(settings.get("input", "fixed_slots", {}) or {})
+        if body.slot and 1 <= body.slot <= 4:
+            fixed = {k: v for k, v in fixed.items() if int(v) != body.slot or k == a}
+            fixed[a] = body.slot
+        else:
+            fixed.pop(a, None)
+        data = settings.update({"input": {"fixed_slots": fixed}})
+        await inputlink.configure(data["input"], session.state == "playing")
+    await inputlink.set_profiles(registry.profiles())
+    events.publish({"type": "controllers", **inputlink.status, **_on_controller_status(inputlink.status)})
+    return next((c for c in registry.list() if c["bt_addr"] == a), {})
+
+
+async def _controller_remove(addr: str) -> dict:
+    a = _addr_or_404(addr)
+    await inputlink.send({"cmd": "forget_controller", "bt_addr": a})
+    registry.remove(a)
+    fixed = dict(settings.get("input", "fixed_slots", {}) or {})
+    if a in fixed:
+        fixed.pop(a)
+        data = settings.update({"input": {"fixed_slots": fixed}})
+        await inputlink.configure(data["input"], session.state == "playing")
+    await inputlink.set_profiles(registry.profiles())
+    events.publish({"type": "controllers", **inputlink.status, **_on_controller_status(inputlink.status)})
+    return {"ok": True}
+
+
+async def _controller_rumble(addr: str, body: ControllerRumbleBody) -> dict:
+    a = _addr_or_404(addr)
+    msg = {"cmd": "rumble_test", "bt_addr": a}
+    if body.rumble is not None:
+        msg["rumble"] = max(0, min(100, body.rumble))
+    if not await inputlink.send(msg):
+        raise HTTPException(503, "Input-Daemon nicht erreichbar")
+    return {"ok": True}
+
+
+def _home_only(request: Request) -> None:
+    if not _is_home_network(request):
+        raise HTTPException(403, "Nur aus dem Heimnetz möglich.")
+
+
+@app.post("/api/controllers/pairing", dependencies=admin)
+async def controllers_pairing(body: PairingBody):
+    return await _pairing(body)
+
+
+@app.put("/api/controllers/{addr}", dependencies=admin)
+async def controller_update(addr: str, body: ControllerBody):
+    return await _controller_update(addr, body)
+
+
+@app.delete("/api/controllers/{addr}", dependencies=admin)
+async def controller_remove(addr: str):
+    return await _controller_remove(addr)
+
+
+@app.post("/api/controllers/{addr}/rumble", dependencies=admin)
+async def controller_rumble(addr: str, body: ControllerRumbleBody):
+    return await _controller_rumble(addr, body)
+
+
+# Gleiches für die TV-App (ohne Admin-Token, nur aus dem Heimnetz – wie das Koppeln mit Sunshine)
+@app.get("/api/tv/controllers")
+async def tv_controllers():
+    return _controllers_overview()
+
+
+@app.post("/api/tv/controllers/pairing")
+async def tv_controllers_pairing(body: PairingBody, request: Request):
+    _home_only(request)
+    return await _pairing(body)
+
+
+@app.put("/api/tv/controllers/{addr}")
+async def tv_controller_update(addr: str, body: ControllerBody, request: Request):
+    _home_only(request)
+    return await _controller_update(addr, body)
+
+
+@app.delete("/api/tv/controllers/{addr}")
+async def tv_controller_remove(addr: str, request: Request):
+    _home_only(request)
+    return await _controller_remove(addr)
+
+
+@app.post("/api/tv/controllers/{addr}/rumble")
+async def tv_controller_rumble(addr: str, body: ControllerRumbleBody, request: Request):
+    _home_only(request)
+    return await _controller_rumble(addr, body)
+
+
+@app.get("/api/tv/overlay")
+async def tv_overlay_state():
+    return overlay.snapshot()
+
+
+@app.post("/api/tv/overlay")
+async def tv_overlay(body: OverlayBody):
+    return await overlay.action(body.action)
 
 
 @app.post("/api/esp32/{esp_id}/cmd", dependencies=admin)

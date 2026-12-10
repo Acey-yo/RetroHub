@@ -120,6 +120,15 @@ normale ESP32-Board) fragt die Seite direkt nach WLAN-Name und Passwort. Der Emp
 RetroHub per Broadcast und erscheint unter *Controller*. Spätere Firmware-Updates gehen ohne Kabel:
 Einstellungen → Controller → *Firmware aktualisieren*. Details und Selbstbauen: [`firmware/README.md`](firmware/README.md).
 
+### 5. Controller koppeln
+
+Wie bei Zigbee2MQTT: In der App **Menü → Controller → Neuen Controller koppeln** (oder in der
+Weboberfläche unter *Controller*) öffnet ein Kopplungsfenster für 2 Minuten. Jetzt den Controller in
+den Kopplungsmodus bringen – DualSense/DS4: Create bzw. Share halten, dann PS; Xbox: Koppelknopf oben
+halten; Switch Pro: Sync-Knopf. Außerhalb des Fensters verbinden sich nur schon gekoppelte Controller.
+Auf derselben Seite: Akku, Name, fester Spieler, Stick-Totzone, Stick-Empfindlichkeit,
+Trigger-Schwelle, Vibrationsstärke und Tastenbelegung je Controller sowie *Controller entfernen*.
+
 ## Bedienung
 
 **Auswahl (TV-App und im Stream)** – Tastensymbole nach Position, gilt für Xbox, PlayStation und Switch:
@@ -129,12 +138,16 @@ Einstellungen → Controller → *Firmware aktualisieren*. Details und Selbstbau
 | Steuerkreuz / linker Stick | Steuerkreuz | Cover wählen; oben in die Konsolen-Filter, rechts an den Rand in die A–Z-Leiste |
 | unten (A / Kreuz / B) | OK | Spiel starten bzw. fortsetzen |
 | rechts (B / Kreis / A) | Zurück | zurück zu den Filtern, dann zu „Alle“ |
-| links (X / Quadrat / Y) | Play/Pause | Suchen (im Stream mit Bildschirmtastatur) |
+| links (X / Quadrat / Y) | Play/Pause | Suchen mit Bildschirmtastatur: A/OK tippt, Y löscht, R1 Leerzeichen, B schließt, „Fertig“ springt zu den Treffern |
 | oben (Y / Dreieck / X) | – | Favorit an/aus |
 | L1 / R1 | ⏪ / ⏩ | zum vorherigen/nächsten Anfangsbuchstaben |
 | Start, Home | Menü ☰ | Menü (Favorit, laufendes Spiel beenden, Stream-Einstellungen …) |
 
-**Im Spiel** (Select gedrückt halten, umstellbar auf Home):
+**Im Spiel: PS- bzw. Home-Taste kurz drücken** öffnet das RetroHub-Menü über dem Bild, das Spiel
+pausiert: Weiterspielen, Spielstand speichern, letzten Spielstand laden, RetroArch-Menü, Spiel
+beenden – daneben alle Controller mit Akku. B oder nochmal PS schließt es.
+
+**Hotkeys im Spiel** (Select gedrückt halten, umstellbar auf Home):
 
 | Kombination | Wirkung |
 |---|---|
@@ -154,8 +167,9 @@ Stream bleibt, schaltet *Nach Spielende zurück zur Spieleauswahl im Stream* ein
   laufendes Spiel beenden.
 - **Bibliothek:** Scan, Cover laden, Konsolen an/aus, Emulator-Core je Konsole, ROM-Upload,
   Cover ersetzen, BIOS-Status.
-- **Controller:** ESP32-Empfänger, verbundene Controller, feste Spieler-Slots, neue Controller
-  sperren, Kopplungen löschen, Vibrationstest, Totzone, Funk-Laufzeit, Firmware-Update übers Netz.
+- **Controller:** Kopplungsfenster, alle Controller mit Akku, Profil je Controller (Name, Spieler,
+  Totzone, Empfindlichkeit, Trigger-Schwelle, Vibration, Tastenbelegung), entfernen, ESP32-Empfänger
+  mit Funk-Laufzeit und Firmware-Update übers Netz.
 - **Stream & Moonlight:** Geräte koppeln/entkoppeln, automatisches Koppeln der App, Auflösung, FPS, Encoder, HEVC, Bitrate.
 - **Emulation:** Bildfilter (Röhren-TV, LCD), Seitenverhältnis, Run-Ahead, Spielstände, Hotkeys.
 - **System:** Ordner, Protokolle.

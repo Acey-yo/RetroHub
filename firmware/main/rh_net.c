@@ -227,7 +227,7 @@ static void hdr(rh_hdr_t* h, uint8_t type) {
 }
 
 static uint8_t flags_now(void) {
-    return g_allow_new ? 0 : RH_FLAG_LOCKED;
+    return rh_pairing_left_s() ? RH_FLAG_PAIRING : RH_FLAG_LOCKED;
 }
 
 static int8_t wifi_rssi(void) {
@@ -295,7 +295,7 @@ static void net_task(void* arg) {
     struct sockaddr_in bcast = {.sin_family = AF_INET, .sin_port = htons(CONFIG_RH_UDP_PORT),
                                 .sin_addr.s_addr = htonl(INADDR_BROADCAST)};
 
-    int64_t last_ack = 0, last_hello = -10000, last_hb = 0;
+    int64_t last_ack = 0, last_hello = -10000, last_hb = 0, last_known = 0;
     int64_t last_sent[RH_MAX_CTRL] = {0};
     bool was_connected[RH_MAX_CTRL] = {0};
     uint16_t seq[RH_MAX_CTRL] = {0};
@@ -354,6 +354,17 @@ static void net_task(void* arg) {
             hb.free_heap = esp_get_free_heap_size();
             sendto(sock, &hb, sizeof(hb), 0, (struct sockaddr*)&server, sizeof(server));
             last_hb = now;
+        }
+
+        // --- Gekoppelte Controller: bei Änderung sofort, sonst alle 10 s (Server kann neu gestartet sein)
+        if (server_known && acked && (g_known_dirty || now - last_known > 10000)) {
+            g_known_dirty = false;
+            rh_known_t kn = {0};
+            hdr(&kn.h, RH_T_KNOWN);
+            kn.count = (uint8_t)rh_known_snapshot(kn.addr);
+            kn.pairing_left_s = rh_pairing_left_s();
+            sendto(sock, &kn, sizeof(kn), 0, (struct sockaddr*)&server, sizeof(server));
+            last_known = now;
         }
 
         // --- Controller-Daten
@@ -440,6 +451,7 @@ static void net_task(void* arg) {
                         char ip[16];
                         inet_ntoa_r(from.sin_addr, ip, sizeof(ip));
                         ESP_LOGI(TAG, "Verbunden mit RetroHub %s", ip);
+                        g_known_dirty = true;
                         if (verify_pending) {
                             rh_ota_confirm();
                             verify_pending = false;
@@ -470,6 +482,14 @@ static void net_task(void* arg) {
                         cmd.b = p->r;
                         cmd.c = p->g;
                         cmd.d = p->b;
+                        rh_bt_post(&cmd);
+                    }
+                    break;
+                case RH_T_FORGET_ONE:
+                    if (n >= (int)sizeof(rh_forget_one_t)) {
+                        rh_forget_one_t* f = (rh_forget_one_t*)buf;
+                        cmd.op = RH_BT_FORGET_ONE;
+                        memcpy(cmd.addr, f->addr, 6);
                         rh_bt_post(&cmd);
                     }
                     break;

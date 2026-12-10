@@ -43,7 +43,7 @@ final class Api {
         return requestUrl("GET", url, null, connectMs, readMs);
     }
 
-    private static JSONObject request(String method, String path, JSONObject body, int timeoutMs) throws IOException {
+    static JSONObject request(String method, String path, JSONObject body, int timeoutMs) throws IOException {
         return requestUrl(method, base + path, body, Math.min(timeoutMs, 4000), timeoutMs);
     }
 
