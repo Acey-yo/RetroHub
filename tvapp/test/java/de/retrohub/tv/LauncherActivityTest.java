@@ -431,13 +431,21 @@ public class LauncherActivityTest {
         assertNotNull(list.findViewWithTag("c4:cb:d1:44:55:66"));
         // erster Controller ist rechts zu sehen, OK springt hinein
         assertEquals("a0:ab:51:11:22:33", a.selectedAddr());
-        pad.requestFocus();
+        if (pad.isInTouchMode()) {
+            pad.requestFocusFromTouch();
+        }
+        boolean padFocus = pad.requestFocus();
         pad.performClick();
         idle(100);
         ViewGroup detail = a.findViewById(R.id.rh_ctrl_detail);
         View slot = detail.findViewWithTag("slot");
         assertNotNull(slot);
-        assertEquals(slot, a.getCurrentFocus());
+        assertEquals("Fokus nach OK – pad.requestFocus=" + padFocus + " pad.isFocused=" + pad.isFocused()
+                + " slot.isFocused=" + slot.isFocused() + " touch=" + slot.isInTouchMode()
+                + " attached=" + slot.isAttachedToWindow() + " shown=" + slot.isShown()
+                + " detail.hasFocus=" + detail.hasFocus() + " list.hasFocus=" + list.hasFocus()
+                + " decorFocus=" + a.getWindow().getDecorView().findFocus()
+                + " selected=" + a.selectedAddr() + " page=" + a.page(), slot, a.getCurrentFocus());
         // runter auf die Totzone, rechts erhöht um 2 %
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN));

@@ -60,7 +60,8 @@ class RetroArchCmd:
 
 
 class Overlay:
-    def __init__(self, session, inputlink, events, settings, ra: RetroArchCmd | None = None):
+    def __init__(self, session, inputlink, events, settings, ra: RetroArchCmd | None = None, has_viewer=None):
+        self.has_viewer = has_viewer or (lambda: True)
         self.session = session
         self.inputlink = inputlink
         self.events = events
@@ -99,6 +100,8 @@ class Overlay:
         if self.open:
             await self.close()
             return
+        if not self.has_viewer():
+            return  # keine RetroHub-App verbunden (z. B. normales Moonlight) – PS-Taste nicht abfangen
         await self.show(pad)
 
     async def show(self, pad: int | None = None) -> dict:

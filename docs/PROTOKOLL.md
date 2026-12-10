@@ -11,7 +11,9 @@ Kopf jedes Pakets (4 Bytes): `'R' 'H'`, Version `1`, Typ.
    der ESP32 erneut per Broadcast; umgekehrt gibt der Server nach 5 s Stille die Gamepads frei.
 4. Controller: **INFO** bei Verbinden/Trennen/Akkuänderung, **STATE** bei jeder Änderung und
    spätestens alle 100 ms (gleicht Paketverlust aus).
-5. Server → ESP32: **PLAYER** (Spielernummer + Lichtfarbe), **RUMBLE**, **CMD**.
+5. Ab Firmware 1.4: **KNOWN** mit allen gekoppelten Controllern nach dem Anmelden, bei jeder
+   Änderung und sonst alle 10 s.
+6. Server → ESP32: **PLAYER** (Spielernummer + Lichtfarbe), **RUMBLE**, **CMD**, **FORGET_ONE**.
 
 ## Pakete ESP32 → Server
 
@@ -19,12 +21,13 @@ Kopf jedes Pakets (4 Bytes): `'R' 'H'`, Version `1`, Typ.
 |---|---|---|---|
 | 0x01 | HELLO | 40 | MAC[6], Firmware[3], Link (0 = Ethernet, 1 = WLAN), max. Controller, Flags, Name[24] |
 | 0x02 | STATE | 24 | seq u16, Index u8, Flags u8 (bit0 verbunden), Steuerkreuz u8, Sondertasten u8, Tasten u16, LX/LY/RX/RY i16 (−512…511), Bremse/Gas u16 (0…1023) |
-| 0x03 | INFO | 48 | Index u8, verbunden u8, Akku u8 (0…254, 255 = unbekannt), reserviert u8, Controller-Typ u16 (Bluepad32), BT-Adresse[6], Modell[32] |
+| 0x03 | INFO | 48 | Index u8, verbunden u8, Akku u8 (0 = unbekannt, 1 = leer … 255 = voll, wie Bluepad32), reserviert u8, Controller-Typ u16 (Bluepad32), BT-Adresse[6], Modell[32] |
 | 0x04 | HEARTBEAT | 22 | MAC[6], Laufzeit s u32, RSSI i8, Link u8, Flags u8, Anzahl verbunden u8, freier Heap u32 |
 | 0x05 | PONG | 8 | Antwort auf PING mit demselben Token u32 (ab Firmware 1.2) |
+| 0x07 | KNOWN | 104 | Anzahl u8, reserviert u8, Restzeit des Kopplungsfensters in s u16 (0 = geschlossen), BT-Adressen[16][6] – ab Firmware 1.4 |
 | 0x06 | OTA_STATUS | 12 | Zustand u8 (0 ruht, 1 lädt, 2 fertig – startet neu, 3 Fehler), Prozent u8, HTTP-Status u16, Fehlercode i32 (−1 Server nicht erreichbar, −2 ungültige Antwort/HTTP-Fehler, −3 Download abgebrochen, sonst esp_err_t) – ab Firmware 1.3 |
 
-Flags: bit0 Kopplungsmodus, bit1 neue Controller gesperrt.
+Flags: bit0 Kopplungsfenster offen, bit1 neue Controller gesperrt.
 
 Bitmasken (wie Bluepad32):
 - Steuerkreuz: hoch 1, runter 2, rechts 4, links 8
@@ -41,9 +44,18 @@ Bitmasken (wie Bluepad32):
 | 0x84 | CMD | 6 | Befehl u8, Argument u8 |
 | 0x85 | PING | 8 | Token u32 (Server-Zeit in ms); der ESP32 antwortet sofort mit PONG – so misst der Server die Funk-Laufzeit |
 | 0x86 | OTA | 8 | HTTP-Port u16, reserviert u16 – Firmware-Update starten (ab Firmware 1.3) |
+| 0x87 | FORGET_ONE | 12 | BT-Adresse[6], reserviert u16 – diesen Controller entkoppeln: Schlüssel (Classic und BLE) löschen, trennen, aus der Liste nehmen (ab Firmware 1.4) |
 
-Befehle: 1 neue Controller erlauben (Arg 1) / sperren (Arg 0), 3 alle Kopplungen löschen,
+Befehle: 1 Kopplungsfenster öffnen (Arg 1) / schließen (Arg 0), 3 alle Kopplungen löschen,
 4 Controller trennen (Arg = Index), 5 Neustart.
+
+## Kopplungsfenster (ab Firmware 1.4)
+
+Wie bei Zigbee2MQTT: Neue Controller verbinden sich nur, solange ein Kopplungsfenster offen ist.
+Bereits gekoppelte Controller verbinden sich immer. Nach dem Start ist das Fenster geschlossen.
+Der Server öffnet es mit CMD 1/1 (Weboberfläche oder App, 30 bis 300 s) und schließt es mit
+CMD 1/0. Der ESP32 schließt es spätestens nach 5 Minuten selbst, auch wenn der Server sich nicht
+mehr meldet. Bis Firmware 1.3 war „neue Controller erlauben“ ein dauerhafter Schalter.
 
 ## Firmware-Update übers Netzwerk (ab Firmware 1.3)
 
@@ -64,9 +76,40 @@ Firmware vor 1.3 hatte nur einen – auf 1.3 muss deshalb einmal per USB geflash
 
 Der Input-Daemon bietet unter `/run/retrohub/inputd.sock` JSON-Zeilen an:
 
-- ausgehend: `{"type":"status","esp32":[…],"pads":[…]}`, `{"type":"nav","action":"up|down|left|right|a|b|x|y|l1|r1|start|select|home","pad":1}`
-- eingehend: `{"cmd":"config","allow_new":true,"nav":true,"deadzone":0.12,"fixed_slots":{"aa:bb:…":1}}`,
-  `{"cmd":"esp32","id":"<mac>","action":"allow_new|deny_new|forget|reboot|disconnect","index":0}`,
-  `{"cmd":"rumble_test","pad":1}`
+- ausgehend: `{"type":"status","esp32":[…],"pads":[…],"capture":false}` (je ESP32 auch `known` und
+  `pairing_left`), `{"type":"nav","action":"up|down|left|right|a|b|x|y|l1|r1|start|select|home","pad":1}`,
+  `{"type":"home_tap","pad":1,"bt_addr":"aa:bb:…"}` (PS-/Home-Taste kurz und allein gedrückt, nur im Spiel)
+- eingehend: `{"cmd":"config","allow_new":false,"nav":true,"deadzone":0.12,"fixed_slots":{"aa:bb:…":1},
+  "profiles":{"aa:bb:…":{"remap":{"a":"b"},"deadzone":0.12,"sensitivity":1.0,"trigger":0.0,"rumble":100}},
+  "capture":false}`,
+  `{"cmd":"esp32","id":"<mac>","action":"allow_new|deny_new|forget|reboot|disconnect|ota","index":0}`,
+  `{"cmd":"forget_controller","bt_addr":"aa:bb:…"}`, `{"cmd":"rumble_test","pad":1}` oder
+  `{"cmd":"rumble_test","bt_addr":"aa:bb:…","rumble":50}`
 
-`server/tools/fake_esp32.py` simuliert einen Empfänger mit einem Controller.
+Profile wirken im Input-Daemon, bevor ein Wert an das virtuelle Gamepad geht: runde Totzone mit
+Streckung des restlichen Wegs, Empfindlichkeit als Verstärkung (begrenzt auf Vollausschlag),
+Trigger-Schwelle für L2/R2 (analog und digital), Tastenbelegung (die PS-/Home-Taste bleibt fest)
+und Vibrationsstärke. `capture` = RetroHub-Menü im Spiel ist offen: Eingaben gehen nur an die
+Navigation, das Spiel bekommt nichts; danach erst wieder, wenn alle Tasten losgelassen sind.
+
+## RetroHub-Menü im Spiel
+
+1. Der Input-Daemon meldet `home_tap`. Läuft ein Spiel, pausiert der Server RetroArch
+   (Netzwerkbefehl `PAUSE_TOGGLE` an 127.0.0.1:55355, vorher `GET_STATUS`) und schaltet `capture` ein.
+2. Ereignis `{"type":"overlay","open":true,"game":{…},"has_state":true}` an alle Clients.
+   Die TV-App legt das Menü über den Stream und bestätigt mit `POST /api/tv/overlay {"action":"shown"}`.
+   Bestätigt keine App innerhalb von 3 s, läuft das Spiel weiter.
+3. Aktionen: `POST /api/tv/overlay` mit `save` (`SAVE_STATE`, Menü bleibt offen), `load`
+   (`LOAD_STATE`, weiter), `menu` (weiter, dann `MENU_TOGGLE`), `quit` (Spiel beenden), `close`.
+
+## Controller-Verwaltung (HTTP)
+
+`GET /api/tv/controllers` liefert alle je gekoppelten Controller mit Name, Modell, Akku (Prozent),
+Spieler, Empfänger und Profil sowie den Zustand des Kopplungsfensters. Gespeichert in
+`data/controllers.json`. Ändern: `POST …/pairing {"open":true,"seconds":120}`,
+`PUT /api/tv/controllers/<Adresse> {"name","profile","reset_profile","set_slot","slot"}`,
+`DELETE /api/tv/controllers/<Adresse>`, `POST …/<Adresse>/rumble`. Dieselben Wege gibt es unter
+`/api/controllers/…` mit Admin-Token; die `/api/tv/…`-Varianten nur aus dem Heimnetz.
+
+`server/tools/fake_esp32.py` simuliert einen Empfänger mit Controllern (`--pair-new` koppelt einen
+zweiten, sobald das Fenster offen ist; `--control PORT` nimmt Testbefehle wie `tap home` an).

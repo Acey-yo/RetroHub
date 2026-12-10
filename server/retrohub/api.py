@@ -39,7 +39,7 @@ sunshine = Sunshine(settings)
 inputlink = InputLink(events)
 registry = ControllerRegistry(registry_path(DATA_DIR), settings)
 pairing = PairingWindow(inputlink, events)
-overlay = Overlay(session, inputlink, events, settings)
+overlay = Overlay(session, inputlink, events, settings, has_viewer=lambda: _tv_clients > 0)
 ADMIN_TOKEN = os.environ.get("RETROHUB_ADMIN_TOKEN", "")
 REPO = os.environ.get("RETROHUB_REPO", "Acey-yo/RetroHub")
 DOWNLOAD_DIR = DATA_DIR / "download"
@@ -448,10 +448,17 @@ async def stream_wait(timeout: float = 25):
     return session.snapshot()
 
 
+_tv_clients = 0
+
+
 @app.websocket("/ws")
 async def ws(websocket: WebSocket):
+    global _tv_clients
     await websocket.accept()
     q = events.subscribe()
+    tv = websocket.query_params.get("client") == "tv"
+    if tv:
+        _tv_clients += 1
     try:
         await websocket.send_json({"type": "session", **session.snapshot()})
         await websocket.send_json({"type": "controllers", **inputlink.status, "list": registry.list(),
@@ -465,6 +472,8 @@ async def ws(websocket: WebSocket):
         pass
     finally:
         events.unsubscribe(q)
+        if tv:
+            _tv_clients -= 1
 
 
 # ---------------------------------------------------------------- Admin

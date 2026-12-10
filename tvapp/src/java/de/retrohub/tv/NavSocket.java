@@ -57,7 +57,8 @@ final class NavSocket {
     }
 
     void start(String httpBase) {
-        String wsUrl = httpBase.replaceFirst("^http", "ws") + "/ws";
+        // client=tv: der Server zeigt das Menü im Spiel nur, wenn eine RetroHub-App zuhört
+        String wsUrl = httpBase.replaceFirst("^http", "ws") + "/ws?client=tv";
         if (running && wsUrl.equals(url)) {
             return;
         }

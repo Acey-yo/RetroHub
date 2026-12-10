@@ -74,7 +74,10 @@ Der GitHub-Workflow `.github/workflows/build.yml` baut beide Ethernet-Varianten 
 
 ## Controller koppeln
 
-Controller in den Kopplungsmodus bringen, der ESP32 verbindet sich von selbst:
+Ab Firmware 1.4 nur bei offenem Kopplungsfenster (wie bei Zigbee2MQTT): in der TV-App
+*Menü → Controller → Neuen Controller koppeln* oder in der Weboberfläche unter *Controller*. Das
+Fenster schließt nach 2 Minuten, spätestens nach 5 Minuten auch ohne Server, und ist nach einem
+Neustart des ESP32 zu. Dann den Controller in den Kopplungsmodus bringen, der ESP32 verbindet sich von selbst:
 
 - DualSense / DualShock 4: Create bzw. Share + PS gedrückt halten, bis das Licht blinkt
 - Xbox One/Series (Bluetooth-Modell): Pair-Taste oben am Controller halten
@@ -83,7 +86,8 @@ Controller in den Kopplungsmodus bringen, der ESP32 verbindet sich von selbst:
 
 Danach reicht beim nächsten Mal die PS/Xbox/Home-Taste. Die Spielernummer zeigt der Controller über
 Lichtleiste bzw. Spieler-LEDs, sobald RetroHub ihn einem Slot zugewiesen hat. Unter *Controller* in
-den Einstellungen lassen sich neue Controller sperren und alle Kopplungen löschen.
+den Einstellungen und in der App lassen sich einzelne Controller entfernen (Firmware 1.4) und am
+Empfänger alle Kopplungen löschen.
 
 ## Antenne und Aufstellung
 
