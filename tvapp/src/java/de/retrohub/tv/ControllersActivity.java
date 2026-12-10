@@ -49,6 +49,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
 
     private List<Controllers.Item> items = new ArrayList<>();
     private boolean loaded;
+    private boolean shownOnce;
     private boolean inputOnline = true;
     private int receivers;
     private int receiversOld;
@@ -148,12 +149,16 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
 
     private void setItems(List<Controllers.Item> fresh) {
         items = fresh;
+        boolean first = loaded && !shownOnce;
+        if (loaded) {
+            shownOnce = true;
+        }
         if (selected != null && Controllers.find(items, selected) == null) {
             selected = null;
             page = PAGE_DETAIL;
         }
-        if (selected == null && list.findFocus() == null && !items.isEmpty() && !pairingOpen) {
-            // erster Aufruf: gleich den ersten Controller zeigen
+        if (first && selected == null && !items.isEmpty() && !pairingOpen) {
+            // beim Öffnen gleich den ersten Controller zeigen
             select(items.get(0).addr, false);
         }
         StringBuilder d = new StringBuilder();
@@ -164,6 +169,9 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
         if (!d.toString().equals(listDigest)) {
             listDigest = d.toString();
             renderList();
+        }
+        if (first && selected != null) {
+            focusTag(list, selected);
         }
         Controllers.Item cur = selected == null ? null : Controllers.find(items, selected);
         String dd = (cur == null ? "pair" + pairingOpen + receivers + inputOnline : cur.digest()) + page;
@@ -282,7 +290,27 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
             }
             return true;
         }
-        return super.dispatchKeyEvent(e);
+        if (super.dispatchKeyEvent(e)) {
+            return true;
+        }
+        // Fokus selbst weiterreichen: auch für die vom Server nachgebildeten Tasten (Controller)
+        int dir = code == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : code == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN
+                : code == KeyEvent.KEYCODE_DPAD_LEFT ? View.FOCUS_LEFT : code == KeyEvent.KEYCODE_DPAD_RIGHT ? View.FOCUS_RIGHT : 0;
+        if (dir == 0) {
+            return false;
+        }
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            View f = getCurrentFocus();
+            if (f == null) {
+                focusTag(list, selected == null ? TAG_PAIR : selected);
+            } else {
+                View next = f.focusSearch(dir);
+                if (next != null && next != f) {
+                    next.requestFocus(dir);
+                }
+            }
+        }
+        return true;
     }
 
     private void back() {

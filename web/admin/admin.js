@@ -391,36 +391,147 @@
       <button class="btn small primary" data-esp="${esc(e.id)}" data-act="ota">Firmware aktualisieren</button></div>`;
   }
 
+  // ------------------------------------------------------------ Controller
+  const BUTTONS = ["a", "b", "x", "y", "l1", "r1", "l2", "r2", "l3", "r3", "select", "start"];
+  const SLIDERS = [
+    ["deadzone", "Stick-Totzone", 0, 50, 1, "Höher bei driftenden Sticks."],
+    ["sensitivity", "Stick-Empfindlichkeit", 50, 200, 5, "Über 100 % erreicht der Stick früher den Vollausschlag."],
+    ["trigger", "Trigger-Schwelle", 0, 80, 5, "So weit müssen L2/R2 gedrückt sein, bevor sie zählen."],
+    ["rumble", "Vibration", 0, 100, 10, "0 % schaltet die Vibration aus."],
+  ];
+  const isPs = (m) => /dualsense|dualshock|ps[345]|playstation/i.test(m || "");
+  const isNin = (m) => /switch|joy-con|nintendo|wii/i.test(m || "");
+  function btnLabel(model, k) {
+    const ps = isPs(model), nin = isNin(model);
+    const L = {
+      a: ps ? "✕ Kreuz" : nin ? "B (unten)" : "A (unten)", b: ps ? "○ Kreis" : nin ? "A (rechts)" : "B (rechts)",
+      x: ps ? "□ Quadrat" : nin ? "Y (links)" : "X (links)", y: ps ? "△ Dreieck" : nin ? "X (oben)" : "Y (oben)",
+      l1: ps ? "L1" : nin ? "L" : "LB", r1: ps ? "R1" : nin ? "R" : "RB", l2: ps ? "L2" : nin ? "ZL" : "LT",
+      r2: ps ? "R2" : nin ? "ZR" : "RT", l3: ps ? "L3" : "Stick links drücken", r3: ps ? "R3" : "Stick rechts drücken",
+      select: ps ? "Create / Share" : nin ? "−" : "View / Back", start: ps ? "Options" : nin ? "+" : "Menu / Start",
+    };
+    return L[k] || k;
+  }
+  function batteryHtml(pct) {
+    if (pct == null) return `<span class="sub">Akku unbekannt</span>`;
+    return `<span class="bat${pct < 20 ? " low" : ""}" role="img" aria-label="Akku ${pct} Prozent"><i style="width:${Math.max(6, pct)}%"></i></span><span class="bat-pct">${pct} %</span>`;
+  }
+  function ago(ts) {
+    if (!ts) return "";
+    const s = Date.now() / 1000 - ts;
+    if (s < 120) return "gerade eben";
+    if (s < 7200) return `vor ${Math.round(s / 60)} Minuten`;
+    if (s < 172800) return `vor ${Math.round(s / 3600)} Stunden`;
+    return `vor ${Math.round(s / 86400)} Tagen`;
+  }
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+  // Kopplungsfenster: Restzeit lokal herunterzählen
+  let pairTimer = null;
+  let pairUntil = 0;
+  function setPairing(p) {
+    S.controllers.pairing = p || { open: false, left: 0 };
+    pairUntil = Date.now() + (S.controllers.pairing.left || 0) * 1000;
+    clearInterval(pairTimer);
+    if (S.controllers.pairing.open) pairTimer = setInterval(tickPairing, 1000);
+  }
+  function tickPairing() {
+    const left = Math.max(0, Math.round((pairUntil - Date.now()) / 1000));
+    const el = document.getElementById("pairLeft");
+    if (el) el.textContent = mmss(left);
+    if (!left) clearInterval(pairTimer);
+  }
+
+  function pairingHtml() {
+    const c = S.controllers;
+    const p = c.pairing || {};
+    const receivers = (c.esp32 || []).filter((e) => e.online).length;
+    if (!c.online) return `<div class="row"><span class="dot bad"></span><div class="grow"><div class="title">Input-Dienst läuft nicht</div><div class="sub">Ohne ihn kommen keine Controller an. Unter „System“ steht, warum.</div></div></div>`;
+    if (p.open) {
+      return `<div class="row wrap pairing open"><span class="dot ok pulse"></span>
+        <div class="grow"><div class="title">Koppeln läuft – noch <span id="pairLeft">${mmss(p.left || 0)}</span></div>
+        <div class="sub">Controller jetzt in den Kopplungsmodus bringen. DualSense/DS4: Create bzw. Share halten, dann PS. Xbox: Koppelknopf oben halten. Switch Pro: Sync-Knopf neben USB-C.</div></div>
+        <div class="row-actions"><button class="btn small" data-pair="close">Beenden</button></div></div>`;
+    }
+    return `<div class="row wrap pairing"><span class="dot"></span>
+      <div class="grow"><div class="title">Neuen Controller koppeln</div>
+      <div class="sub">${receivers ? "Öffnet das Kopplungsfenster für 2 Minuten – wie bei Zigbee2MQTT. Bereits gekoppelte Controller verbinden sich immer." : "Kein ESP32-Empfänger online."}</div></div>
+      <div class="row-actions"><button class="btn small primary" data-pair="open" ${receivers ? "" : "disabled"}>Koppeln starten</button></div></div>`;
+  }
+
+  function ctrlEditor(ct) {
+    const e = S.ctrlEdit;
+    const pct = (k) => k === "rumble" ? e.profile[k] : Math.round(e.profile[k] * 100);
+    const remap = e.profile.remap || {};
+    return `<div class="ctrl-editor" data-editor="${esc(ct.bt_addr)}">
+      <div class="ctrl-grid">
+        <label class="field"><span>Name</span><input data-ed="name" value="${esc(e.name)}" placeholder="${esc(ct.model)}" maxlength="40"></label>
+        <label class="field"><span>Spieler</span><select data-ed="slot">
+          <option value="0">Automatisch</option>${[1, 2, 3, 4].map((n) => `<option value="${n}" ${e.slot === n ? "selected" : ""}>Immer Spieler ${n}</option>`).join("")}
+        </select><small>Gilt ab dem nächsten Verbinden.</small></label>
+        ${SLIDERS.map(([k, label, min, max, step, help]) => `<label class="field"><span>${label} <output data-out="${k}">${pct(k)} %</output></span>
+          <input type="range" data-ed="${k}" min="${min}" max="${max}" step="${step}" value="${pct(k)}"><small>${help}</small></label>`).join("")}
+      </div>
+      <h3 class="ctrl-sub">Tastenbelegung</h3>
+      <p class="sub">Links die Taste am Controller, rechts die Taste, die das Spiel sieht. Die PS- bzw. Home-Taste bleibt fest – sie öffnet im Spiel das RetroHub-Menü.</p>
+      <div class="remap-grid">${BUTTONS.map((k) => `<label class="remap"><span>${esc(btnLabel(ct.model, k))}</span>
+        <select data-map="${k}" aria-label="${esc(btnLabel(ct.model, k))} wirkt wie">${BUTTONS.map((t) =>
+          `<option value="${t}" ${(remap[k] || k) === t ? "selected" : ""}>${esc(btnLabel(ct.model, t))}</option>`).join("")}</select></label>`).join("")}</div>
+      <div class="row-actions editor-actions">
+        <button class="btn small" data-ed-act="reset">Auf Standard zurücksetzen</button>
+        <button class="btn small" data-ed-act="cancel">Abbrechen</button>
+        <button class="btn small primary" data-ed-act="save">Speichern</button>
+      </div></div>`;
+  }
+
+  function ctrlRow(ct) {
+    const sub = ct.connected
+      ? [ct.custom_name ? ct.model : "", ct.pad ? `Spieler ${ct.pad}` : "kein Spieler frei", ct.receiver].filter(Boolean).join(" · ")
+      : [ct.custom_name ? ct.model : "", "nicht verbunden", ct.last_seen ? `zuletzt ${ago(ct.last_seen)}` : ""].filter(Boolean).join(" · ");
+    const open = S.ctrlOpen === ct.bt_addr;
+    return `<div class="row wrap ctrl${ct.connected ? "" : " off"}" data-addr="${esc(ct.bt_addr)}">
+        <span class="dot ${ct.connected ? "ok" : ""}"></span>
+        <div class="grow"><div class="title">${esc(ct.name)}${ct.custom_profile ? ` <span class="tag">eigenes Profil</span>` : ""}</div>
+          <div class="sub">${esc(sub)}</div></div>
+        <div class="battery">${ct.connected ? batteryHtml(ct.battery) : ""}</div>
+        <div class="row-actions">
+          <button class="btn small" data-ct="edit" aria-expanded="${open}">${open ? "Schließen" : "Einstellungen"}</button>
+          ${ct.connected ? `<button class="btn small" data-ct="rumble">Vibrieren</button>` : ""}
+          <button class="btn small danger" data-ct="remove">Entfernen</button>
+        </div></div>
+      ${open ? ctrlEditor(ct) : ""}`;
+  }
+
   function viewControllers() {
     const c = S.controllers;
-    const fixed = S.settings.input.fixed_slots || {};
+    const list = c.list || [];
     const pads = c.pads || [];
-    const espHtml = (c.esp32 || []).map((e) => `
+    if (S.ctrlOpen && !list.some((x) => x.bt_addr === S.ctrlOpen)) S.ctrlOpen = null;
+    const espHtml = (c.esp32 || []).map((e) => {
+      const n = (e.controllers || []).length;
+      return `
       <div class="panel">
         <div class="row"><span class="dot ${e.online ? "ok" : "bad"}"></span>
           <div class="grow"><div class="title">${esc(e.name)}</div>
-          <div class="sub">${esc(e.ip)}, ${esc(e.link)}${e.link === "WLAN" ? ` (${e.rssi} dBm)` : ""}, Firmware ${esc(e.fw)}, läuft seit ${fmtUptime(e.uptime)}</div>
-          <div class="sub">${rttText(e)}</div>${otaHtml(e, c.firmware_latest)}</div></div>
-        ${(e.controllers || []).map((ct) => `<div class="row wrap">
-          <span class="dot ok"></span>
-          <div class="grow"><div class="title">${esc(ct.model)}${ct.pad ? ` – Spieler ${ct.pad}` : ""}</div>
-            <div class="sub">${esc(ct.bt_addr)}${ct.battery ? `, Akku ${Math.round(ct.battery / 2.55)} %` : ""}</div></div>
-          <div class="row-actions"><select data-fix="${esc(ct.bt_addr)}" aria-label="Fester Spieler" style="width:auto">
-            <option value="">Spieler automatisch</option>
-            ${[1, 2, 3, 4].map((n) => `<option value="${n}" ${String(fixed[ct.bt_addr]) === String(n) ? "selected" : ""}>Immer Spieler ${n}</option>`).join("")}
-          </select>
-          <button class="btn small" data-disc="${esc(e.id)}" data-idx="${ct.index}">Trennen</button></div></div>`).join("")
-          || `<div class="row"><div class="grow sub">Kein Controller verbunden.</div></div>`}
+          <div class="sub">${esc(e.ip)}, ${esc(e.link)}${e.link === "WLAN" ? ` (${e.rssi} dBm)` : ""}, Firmware ${esc(e.fw)}, läuft seit ${fmtUptime(e.uptime)}, ${n === 1 ? "1 Controller" : `${n} Controller`} verbunden</div>
+          <div class="sub">${rttText(e)}</div>
+          ${e.online && e.known == null ? `<div class="sub warn">Diese Firmware kennt noch kein Kopplungsfenster und kann einzelne Controller nur trennen, nicht entfernen – bitte aktualisieren.</div>` : ""}
+          ${otaHtml(e, c.firmware_latest)}</div></div>
         <div class="row wrap">
-          <button class="btn small" data-esp="${esc(e.id)}" data-act="${e.allow_new ? "deny_new" : "allow_new"}">${e.allow_new ? "Neue Controller sperren" : "Neue Controller erlauben"}</button>
           <button class="btn small" data-esp="${esc(e.id)}" data-act="reboot">Neu starten</button>
           <button class="btn small danger" data-esp="${esc(e.id)}" data-act="forget">Alle Kopplungen löschen</button>
         </div>
-      </div>`).join("");
+      </div>`;
+    }).join("");
 
     main.innerHTML = `
+      <section class="section"><h2>Controller</h2>
+        <p class="lead">Alle gekoppelten Controller mit Akku und eigenen Einstellungen. Dieselben Einstellungen gibt es in der Fire-TV-App unter <b>Menü → Controller</b>. Im Spiel öffnet ein kurzer Druck auf die PS- bzw. Home-Taste das RetroHub-Menü.</p>
+        <div class="panel" id="ctrlPanel">${pairingHtml()}${list.map(ctrlRow).join("")
+          || `<div class="row"><div class="grow sub">Noch kein Controller gekoppelt.</div></div>`}</div>
+      </section>
       <section class="section"><h2>Bluetooth-Empfänger</h2>
-        <p class="lead">${c.online ? "" : "<b>Der Input-Dienst läuft nicht.</b> "}Die ESP32-Empfänger melden sich automatisch im Netz. Zum Koppeln den Controller in den Kopplungsmodus bringen: DualSense/DS4 Create bzw. Share + PS halten, Xbox den Pair-Knopf oben halten, Switch Pro den Sync-Knopf neben USB-C.</p>
+        <p class="lead">Die ESP32-Empfänger melden sich automatisch im Netz. Firmware-Updates laufen übers Netz.</p>
         ${espHtml || `<div class="panel"><div class="empty-note">Noch kein ESP32 gefunden. Firmware flashen, per LAN oder WLAN verbinden – er taucht dann hier auf.</div></div>`}
       </section>
       <section class="section"><h2>Verzögerung</h2>
@@ -429,29 +540,91 @@
       <section class="section"><h2>Spieler</h2>
         <p class="lead">Virtuelle Gamepads, die RetroArch sieht. Die Lichtleiste bzw. Spieler-LEDs am Controller zeigen die Nummer.</p>
         <div class="panel"><div class="slots">${pads.map((p) => `
-          <div class="slot ${p.owner ? "used" : ""}"><div class="n">P${p.pad}</div><div class="who">${esc(p.owner || "frei")}</div>
+          <div class="slot ${p.owner ? "used" : ""}"><div class="n">P${p.pad}</div><div class="who">${esc((list.find((x) => x.connected && x.pad === p.pad) || {}).name || p.owner || "frei")}</div>
           ${p.owner ? `<button class="btn small" data-rumble="${p.pad}" style="margin-top:.4rem">Vibrieren</button>` : ""}</div>`).join("")}</div></div>
       </section>
       ${formSection("Verhalten", "",
-        F.check("input.allow_new_controllers", "Neue Controller erlauben", "Aus: nur bereits gekoppelte Controller verbinden sich.") +
         F.check("input.nav_from_controllers", "Menü mit Controller bedienen", "Steuert die Spieleauswahl in der Fire-TV-App mit dem Controller.") +
-        F.number("input.deadzone", "Totzone der Analogsticks", "0 bis 0,4 – höher bei driftenden Sticks.", 'step="0.01" min="0" max="0.4"'))}`;
+        F.number("input.deadzone", "Standard-Totzone der Analogsticks", "0 bis 0,4 – gilt für Controller ohne eigenes Profil.", 'step="0.01" min="0" max="0.4"'))}`;
 
+    setPairing(c.pairing);
+    wireControllers();
+  }
+
+  function wireControllers() {
+    main.querySelectorAll("[data-pair]").forEach((b) => b.onclick = async () => {
+      const res = await run(b, () => post("/api/controllers/pairing", b.dataset.pair === "open" ? { open: true, seconds: 120 } : { open: false }));
+      if (res) { setPairing(res); viewControllers(); }
+    });
+    main.querySelectorAll("[data-ct]").forEach((b) => b.onclick = async () => {
+      const addr = b.closest("[data-addr]").dataset.addr;
+      const ct = (S.controllers.list || []).find((x) => x.bt_addr === addr);
+      if (!ct) return;
+      const act = b.dataset.ct;
+      if (act === "edit") {
+        S.ctrlOpen = S.ctrlOpen === addr ? null : addr;
+        S.ctrlEdit = { name: ct.custom_name ? ct.name : "", slot: Number(ct.slot || 0), profile: JSON.parse(JSON.stringify(ct.profile)) };
+        viewControllers();
+        main.querySelector(`[data-editor="${CSS.escape(addr)}"] input`)?.focus();
+      } else if (act === "rumble") {
+        run(b, () => post(`/api/controllers/${encodeURIComponent(addr)}/rumble`, {}));
+      } else if (act === "remove") {
+        if (!confirm(`„${ct.name}“ entfernen? Zum erneuten Verbinden muss er neu gekoppelt werden.`)) return;
+        const r = await run(b, () => api(`/api/controllers/${encodeURIComponent(addr)}`, { method: "DELETE" }), `„${ct.name}“ entfernt.`);
+        if (r) { if (S.ctrlOpen === addr) S.ctrlOpen = null; await reloadControllers(); }
+      }
+    });
+    const ed = main.querySelector("[data-editor]");
+    if (ed) {
+      const addr = ed.dataset.editor;
+      ed.querySelectorAll("input[type=range]").forEach((r) => r.oninput = () => {
+        const k = r.dataset.ed;
+        S.ctrlEdit.profile[k] = k === "rumble" ? Number(r.value) : Number(r.value) / 100;
+        ed.querySelector(`[data-out="${k}"]`).textContent = `${r.value} %`;
+      });
+      ed.querySelector('[data-ed="name"]').oninput = (ev) => { S.ctrlEdit.name = ev.target.value; };
+      ed.querySelector('[data-ed="slot"]').onchange = (ev) => { S.ctrlEdit.slot = Number(ev.target.value); };
+      ed.querySelectorAll("[data-map]").forEach((sel) => sel.onchange = () => {
+        const remap = S.ctrlEdit.profile.remap || (S.ctrlEdit.profile.remap = {});
+        if (sel.value === sel.dataset.map) delete remap[sel.dataset.map]; else remap[sel.dataset.map] = sel.value;
+      });
+      ed.querySelectorAll("[data-ed-act]").forEach((b) => b.onclick = async () => {
+        const act = b.dataset.edAct;
+        if (act === "cancel") { S.ctrlOpen = null; viewControllers(); return; }
+        const body = act === "reset" ? { reset_profile: true, set_slot: true, slot: 0 }
+          : { name: S.ctrlEdit.name, profile: S.ctrlEdit.profile, set_slot: true, slot: S.ctrlEdit.slot };
+        const r = await run(b, () => api(`/api/controllers/${encodeURIComponent(addr)}`, { method: "PUT", body: JSON.stringify(body) }),
+          act === "reset" ? "Auf Standard zurückgesetzt." : "Gespeichert.");
+        if (r) { S.ctrlOpen = act === "reset" ? addr : null; await reloadControllers(); if (act === "reset") { const ct = (S.controllers.list || []).find((x) => x.bt_addr === addr); if (ct) { S.ctrlEdit = { name: ct.custom_name ? ct.name : "", slot: 0, profile: JSON.parse(JSON.stringify(ct.profile)) }; viewControllers(); } } }
+      });
+    }
     main.querySelectorAll("[data-esp]").forEach((b) => b.onclick = () => {
-      if (b.dataset.act === "forget" && !confirm("Alle gespeicherten Kopplungen dieses Empfängers löschen?")) return;
+      if (b.dataset.act === "forget" && !confirm("Alle gespeicherten Kopplungen dieses Empfängers löschen? Alle Controller müssen danach neu gekoppelt werden.")) return;
       if (b.dataset.act === "ota" && !confirm("Firmware jetzt aktualisieren? Die Controller sind dabei rund eine Minute getrennt.")) return;
       run(b, () => post(`/api/esp32/${encodeURIComponent(b.dataset.esp)}/cmd`, { action: b.dataset.act }),
         b.dataset.act === "ota" ? "Update gestartet." : "Befehl gesendet.");
     });
-    main.querySelectorAll("[data-disc]").forEach((b) => b.onclick = () =>
-      run(b, () => post(`/api/esp32/${encodeURIComponent(b.dataset.disc)}/cmd`, { action: "disconnect", index: Number(b.dataset.idx) }), "Controller wird getrennt."));
     main.querySelectorAll("[data-rumble]").forEach((b) => b.onclick = () =>
       run(b, () => post("/api/controllers/rumble", { pad: Number(b.dataset.rumble) })));
-    main.querySelectorAll("[data-fix]").forEach((sel) => sel.onchange = () => {
-      const map = { ...(S.settings.input.fixed_slots || {}) };
-      if (sel.value) map[sel.dataset.fix] = Number(sel.value); else delete map[sel.dataset.fix];
-      saveSettings({ input: { fixed_slots: map } });
-    });
+  }
+
+  async function reloadControllers() {
+    const r = await run(null, () => api("/api/controllers"));
+    if (r) { S.controllers = r; if (current() === "controllers") viewControllers(); }
+  }
+
+  /** Live-Status ohne den offenen Editor zu stören: nur Akku und Status-Zeilen auffrischen. */
+  function onControllersEvent(ev) {
+    S.controllers = { firmware_latest: S.controllers?.firmware_latest, ...ev };
+    if (current() !== "controllers") return;
+    if (S.ctrlOpen || document.activeElement?.matches("select,input")) {
+      (ev.list || []).forEach((ct) => {
+        const row = main.querySelector(`[data-addr="${CSS.escape(ct.bt_addr)}"] .battery`);
+        if (row) row.innerHTML = ct.connected ? batteryHtml(ct.battery) : "";
+      });
+      return;
+    }
+    viewControllers();
   }
 
   // ------------------------------------------------------------ Stream & Moonlight
@@ -586,7 +759,9 @@
       let ev;
       try { ev = JSON.parse(m.data); } catch (_) { return; }
       if (ev.type === "session") { S.session = ev; renderLive(); renderNow(); }
-      else if (ev.type === "controllers") { S.controllers = { firmware_latest: S.controllers?.firmware_latest, ...ev }; if (current() === "controllers" && !document.activeElement?.matches("select,input")) viewControllers(); }
+      else if (ev.type === "controllers") onControllersEvent(ev);
+      else if (ev.type === "pairing") { setPairing(ev); if (current() === "controllers" && !S.ctrlOpen) viewControllers(); }
+      else if (ev.type === "controller_new") toast(`Neuer Controller gekoppelt: ${ev.name}`);
       else if (ev.type === "error") toast(ev.message, true);
       else if (ev.type === "covers" && current() === "library") pollCovers();
     };
