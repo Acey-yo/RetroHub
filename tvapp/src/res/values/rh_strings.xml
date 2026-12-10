@@ -92,10 +92,7 @@
     <string name="rh_ctrl_pair_title">Neue Controller koppeln</string>
     <string name="rh_ctrl_pair_intro">Neue Controller verbinden sich nur, solange das Kopplungsfenster offen ist. Bereits gekoppelte Controller verbinden sich immer.</string>
     <string name="rh_ctrl_pair_now">Jetzt den Controller in den Kopplungsmodus bringen. Er taucht links auf, sobald er verbunden ist.</string>
-    <string name="rh_ctrl_pair_how">DualSense und DualShock 4: Create bzw. Share gedrückt halten, dann PS, bis die Lichtleiste schnell blinkt.
-Xbox: den kleinen Koppelknopf oben gedrückt halten, bis das Logo schnell blinkt.
-Switch Pro: den Sync-Knopf neben USB-C kurz drücken.
-8BitDo: Start halten, dann Pair drücken.</string>
+    <string name="rh_ctrl_pair_how">DualSense und DualShock 4: Create bzw. Share gedrückt halten, dann PS, bis die Lichtleiste schnell blinkt.\nXbox: den kleinen Koppelknopf oben gedrückt halten, bis das Logo schnell blinkt.\nSwitch Pro: den Sync-Knopf neben USB-C kurz drücken.\n8BitDo: Start halten, dann Pair drücken.</string>
     <string name="rh_ctrl_input_offline">Input-Dienst läuft nicht</string>
     <string name="rh_ctrl_no_receiver">Kein ESP32-Empfänger online</string>
     <string name="rh_ctrl_empty">Noch kein Controller gekoppelt.</string>

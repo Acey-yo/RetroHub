@@ -460,6 +460,7 @@ public class LauncherActivityTest {
         View remap = detail.findViewWithTag("remap");
         remap.requestFocus();
         remap.performClick();
+        idle(100);
         assertEquals(ControllersActivity.PAGE_REMAP, a.page());
         View cross = detail.findViewWithTag("map_a");
         assertEquals("✕ Kreuz", ((TextView) ((ViewGroup) cross).getChildAt(0)).getText().toString());

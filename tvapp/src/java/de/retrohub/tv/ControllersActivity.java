@@ -43,6 +43,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
 
     private LinearLayout list;
     private LinearLayout detail;
+    private LinearLayout detailHead;
     private ScrollView detailScroll;
     private TextView hint;
     private TextView toast;
@@ -78,6 +79,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
         Fonts.init(this);
         list = findViewById(R.id.rh_ctrl_list);
         detail = findViewById(R.id.rh_ctrl_detail);
+        detailHead = findViewById(R.id.rh_ctrl_detail_head);
         detailScroll = findViewById(R.id.rh_ctrl_detail_scroll);
         hint = findViewById(R.id.rh_ctrl_hint);
         toast = findViewById(R.id.rh_ctrl_toast);
@@ -483,6 +485,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
         Object focusedTag = f != null && isInside(f, detail) ? f.getTag() : null;
         rebuilding = true;
         detail.removeAllViews();
+        detailHead.removeAllViews();
         Controllers.Item c = selected == null ? null : Controllers.find(items, selected);
         detailDigest = (c == null ? "pair" + pairingOpen + receivers + inputOnline : c.digest()) + page;
         if (c == null) {
@@ -520,7 +523,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
     }
 
     private void heading(String title) {
-        TextView t = text(detail, title, 26, R.color.rh_text);
+        TextView t = text(detailHead, title, 26, R.color.rh_text);
         t.setTypeface(Fonts.display());
         t.setSingleLine(true);
     }
@@ -549,8 +552,8 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         sp.topMargin = dp(2);
-        sp.bottomMargin = dp(8);
-        detail.addView(status, sp);
+        sp.bottomMargin = dp(6);
+        detailHead.addView(status, sp);
 
         valueRow("slot", getString(R.string.rh_ctrl_slot), new Value() {
             @Override
@@ -635,8 +638,8 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
 
     private void renderRemap(final Controllers.Item c) {
         heading(getString(R.string.rh_ctrl_remap));
-        TextView intro = text(detail, getString(R.string.rh_ctrl_remap_intro, c.name), 15, R.color.rh_text_2);
-        intro.setPadding(0, 0, 0, dp(6));
+        TextView intro = text(detailHead, getString(R.string.rh_ctrl_remap_intro, c.name), 15, R.color.rh_text_2);
+        intro.setPadding(0, dp(2), 0, dp(6));
         for (final String src : Controllers.BUTTONS) {
             valueRow("map_" + src, Controllers.buttonLabel(c.model, src), new Value() {
                 @Override
