@@ -207,7 +207,7 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         actionsBox = view.findViewById(R.id.rh_gm_actions);
         ctrlBox = view.findViewById(R.id.rh_gm_ctrls);
         status = view.findViewById(R.id.rh_gm_status);
-        focusBefore = a.getCurrentFocus();
+        focusBefore = a.getWindow().getDecorView().findFocus();
         content.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         view.setFocusable(true);

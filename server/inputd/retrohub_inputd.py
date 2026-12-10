@@ -616,7 +616,10 @@ class Daemon(asyncio.DatagramProtocol):
 
     # ---------- Navigation für die Couch-Oberfläche ----------
     def _nav_emit(self, action: str, c: Controller) -> None:
-        self._broadcast({"type": "nav", "action": action, "pad": c.pad})
+        msg = {"type": "nav", "action": action, "pad": c.pad}
+        if self.cfg["capture"]:
+            msg["capture"] = True  # nur fürs RetroHub-Menü im Spiel
+        self._broadcast(msg)
 
     def _nav_update(self, c: Controller, st: dict) -> None:
         now = time.monotonic()

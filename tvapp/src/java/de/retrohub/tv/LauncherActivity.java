@@ -1338,7 +1338,7 @@ public class LauncherActivity extends Activity
     public void onServerEvent(JSONObject ev) {
         String type = ev.optString("type");
         if ("nav".equals(type)) {
-            if (resumed && !launching && !GameMenu.isOpen()) {
+            if (resumed && !launching && !GameMenu.isOpen() && !ev.optBoolean("capture")) {
                 handleNav(ev.optString("action"));
             }
         } else if ("session".equals(type)) {

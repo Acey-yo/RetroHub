@@ -808,7 +808,8 @@
       let ev;
       try { ev = JSON.parse(msg.data); } catch (_) { return; }
       if (ev.type === "session") updateSession(ev);
-      else if (ev.type === "nav" && WSNAV && NAV[ev.action] && document.visibilityState === "visible") handle(NAV[ev.action]);
+      // capture: RetroHub-Menü im Spiel ist offen – die Eingaben gehören der TV-App, nicht dieser Oberfläche
+      else if (ev.type === "nav" && !ev.capture && WSNAV && NAV[ev.action] && document.visibilityState === "visible") handle(NAV[ev.action]);
       else if (ev.type === "library" || ev.type === "covers") { clearTimeout(reloadTimer); reloadTimer = setTimeout(() => load(false), 800); }
       else if (ev.type === "error") { hideLaunch(); toast(ev.message, true); }
       else if (ev.type === "launcher" && ev.system && MODE === "stream" && state.lib && state.lib.sysById[ev.system]) {

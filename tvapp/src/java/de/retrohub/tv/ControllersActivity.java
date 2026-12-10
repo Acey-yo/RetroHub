@@ -50,6 +50,8 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
     private List<Controllers.Item> items = new ArrayList<>();
     private boolean loaded;
     private boolean shownOnce;
+    /** Während Listen neu aufgebaut werden, springt der Fokus kurz – das soll nichts auswählen. */
+    private boolean rebuilding;
     private boolean inputOnline = true;
     private int receivers;
     private int receiversOld;
@@ -168,9 +170,8 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
         d.append(pairingOpen).append(receivers).append(inputOnline);
         if (!d.toString().equals(listDigest)) {
             listDigest = d.toString();
-            renderList();
-        }
-        if (first && selected != null) {
+            renderList(first ? selected : null);
+        } else if (first && selected != null) {
             focusTag(list, selected);
         }
         Controllers.Item cur = selected == null ? null : Controllers.find(items, selected);
@@ -200,6 +201,10 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
             detailDigest = "";
             setItems(items);
         }
+    }
+
+    private void renderList() {
+        renderList(null);
     }
 
     private final Runnable tick = new Runnable() {
@@ -234,7 +239,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
         } else if ("controller_new".equals(type)) {
             showToast(getString(R.string.rh_ctrl_new, ev.optString("name")));
             load();
-        } else if ("nav".equals(type) && !GameMenu.isOpen()) {
+        } else if ("nav".equals(type) && !GameMenu.isOpen() && !ev.optBoolean("capture")) {
             nav(ev.optString("action"));
         }
     }
@@ -353,9 +358,11 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
     }
 
     // ------------------------------------------------------------------ Linke Liste
-    private void renderList() {
+    /** Liste neu aufbauen; want = diesen Eintrag fokussieren, sonst den bisherigen. */
+    private void renderList(String want) {
         View f = focused();
-        Object focusedTag = f != null && isInside(f, list) ? f.getTag() : null;
+        Object focusedTag = want != null ? want : f != null && isInside(f, list) ? f.getTag() : null;
+        rebuilding = true;
         list.removeAllViews();
         String pairSub;
         if (!inputOnline || (loaded && receivers == 0)) {
@@ -388,9 +395,10 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
         if (pairingOpen) {
             ui.post(tick);
         }
+        rebuilding = false;
         if (focusedTag != null) {
             focusTag(list, focusedTag.toString());
-        } else if (focused() == null) {
+        } else if (loaded && (focused() == null || f == null)) {
             focusTag(list, selected == null ? TAG_PAIR : selected);
         }
     }
@@ -401,7 +409,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
             @Override
             public void onFocusChange(View v, boolean hasFocus) {
                 updateBatteryInvert(v, hasFocus);
-                if (hasFocus && !same(addr, selected)) {
+                if (hasFocus && !rebuilding && !same(addr, selected)) {
                     select(addr, false);
                 }
             }
@@ -473,6 +481,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
     private void renderDetail() {
         View f = focused();
         Object focusedTag = f != null && isInside(f, detail) ? f.getTag() : null;
+        rebuilding = true;
         detail.removeAllViews();
         Controllers.Item c = selected == null ? null : Controllers.find(items, selected);
         detailDigest = (c == null ? "pair" + pairingOpen + receivers + inputOnline : c.digest()) + page;
@@ -486,6 +495,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
             renderController(c);
             hint.setText(R.string.rh_ctrl_hint_values);
         }
+        rebuilding = false;
         if (focusedTag != null && !focusTag(detail, focusedTag.toString())) {
             focusFirst(detail);
         }
