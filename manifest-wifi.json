@@ -1,0 +1,29 @@
+{
+  "name": "RetroHub-Empfänger (ESP32, WLAN)",
+  "version": "1.4.0",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "retrohub-esp32-wifi-bootloader.bin",
+          "offset": 4096
+        },
+        {
+          "path": "retrohub-esp32-wifi-partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "retrohub-esp32-wifi-otadata.bin",
+          "offset": 61440
+        },
+        {
+          "path": "retrohub-esp32-wifi-app.bin",
+          "offset": 131072
+        }
+      ]
+    }
+  ]
+}
