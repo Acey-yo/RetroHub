@@ -25,6 +25,7 @@ public class HeroImage extends View {
     private float mix = 1f;
     private LinearGradient fadeLeft;
     private LinearGradient fadeBottom;
+    private LinearGradient fadeTop;
 
     public HeroImage(Context c) {
         this(c, null);
@@ -69,9 +70,10 @@ public class HeroImage extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        // links 45 % ausblenden, unten 50 %
-        fadeLeft = new LinearGradient(0, 0, w * 0.45f, 0, 0x00000000, 0xFF000000, Shader.TileMode.CLAMP);
-        fadeBottom = new LinearGradient(0, h * 0.5f, 0, h, 0xFF000000, 0x00000000, Shader.TileMode.CLAMP);
+        // links gut die Hälfte ausblenden, unten ab der Mitte, oben ein Stück unter der Leiste
+        fadeLeft = new LinearGradient(0, 0, w * 0.6f, 0, 0x00000000, 0xFF000000, Shader.TileMode.CLAMP);
+        fadeBottom = new LinearGradient(0, h * 0.4f, 0, h, 0xFF000000, 0x00000000, Shader.TileMode.CLAMP);
+        fadeTop = new LinearGradient(0, 0, 0, h * 0.22f, 0x33000000, 0xFF000000, Shader.TileMode.CLAMP);
     }
 
     @Override
@@ -91,6 +93,8 @@ public class HeroImage extends View {
         mask.setShader(fadeLeft);
         canvas.drawRect(0, 0, w, h, mask);
         mask.setShader(fadeBottom);
+        canvas.drawRect(0, 0, w, h, mask);
+        mask.setShader(fadeTop);
         canvas.drawRect(0, 0, w, h, mask);
         canvas.restoreToCount(layer);
     }

@@ -100,7 +100,28 @@ Navigation, das Spiel bekommt nichts; danach erst wieder, wenn alle Tasten losge
    Die TV-App legt das Menü über den Stream und bestätigt mit `POST /api/tv/overlay {"action":"shown"}`.
    Bestätigt keine App innerhalb von 3 s, läuft das Spiel weiter.
 3. Aktionen: `POST /api/tv/overlay` mit `save` (`SAVE_STATE`, Menü bleibt offen), `load`
-   (`LOAD_STATE`, weiter), `menu` (weiter, dann `MENU_TOGGLE`), `quit` (Spiel beenden), `close`.
+   (`LOAD_STATE`, mit `"slot": n` dann `LOAD_STATE_SLOT n`; danach weiter), `menu` (weiter, dann
+   `MENU_TOGGLE`), `quit` (Spiel beenden), `close`.
+4. Das Ereignis enthält `states`: die letzten drei Spielstände `{"slot","time","thumb","v"}`.
+   Vorschaubild: `GET /api/tv/overlay/states/<slot>/thumb` (RetroArch schreibt es mit
+   `savestate_thumbnail_enable`).
+
+Weitere Ereignisse an die Clients: `{"type":"battery_low","name","battery","pad"}` (einmal unter
+15 %, erst über 25 % wieder), `{"type":"pairing",…}`, `{"type":"controller_new",…}`.
+
+## Home Assistant (MQTT)
+
+Discovery unter `homeassistant/…`, Zustand unter `retrohub/state` (`status`, `playing`, `game`,
+`system`, `game_id`), je Controller `retrohub/controller/<adresse ohne :>` (`battery`,
+`connected`, `player`), Verfügbarkeit `retrohub/status` (online/offline, letzter Wille).
+Befehle: `retrohub/command/stop`, `…/pairing`, `…/wake`. Startet Home Assistant neu
+(`homeassistant/status` = online), sendet RetroHub alles erneut.
+
+## Fire TV wecken
+
+Schaltet sich ein Controller ein, während keine RetroHub-App verbunden ist und kein Spiel läuft,
+ruft der Server per ADB `input keyevent KEYCODE_WAKEUP` und `am start -n
+de.retrohub.tv/de.retrohub.tv.LauncherActivity` auf (höchstens einmal pro Minute).
 
 ## Controller-Verwaltung (HTTP)
 
