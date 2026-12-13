@@ -129,7 +129,8 @@ Sitzung als Cookie `retrohub_session` (HttpOnly, 30 Tage). Passwort vergessen: `
 ## Fire TV wecken
 
 Schaltet sich ein Controller ein, während keine RetroHub-App verbunden ist und kein Spiel läuft,
-ruft der Server per ADB `input keyevent KEYCODE_WAKEUP` und `am start -n
+ruft der Server per ADB `input keyevent KEYCODE_WAKEUP`, dann `KEYCODE_HOME` (erst das löst
+HDMI-CEC „One Touch Play“ aus, sonst bleibt der Fernseher aus) und `am start -n
 de.retrohub.tv/de.retrohub.tv.LauncherActivity` auf (höchstens einmal pro Minute).
 
 ## Controller-Verwaltung (HTTP)

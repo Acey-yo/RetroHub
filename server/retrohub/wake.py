@@ -1,7 +1,7 @@
 """Controller einschalten weckt den Fire TV – wie bei einer Konsole.
 
-Über ADB im Netzwerk: Fire TV aufwecken (der Fernseher geht über HDMI-CEC mit an) und die
-RetroHub-App öffnen. Am Fire TV muss dafür unter Einstellungen → Mein Fire TV →
+Über ADB im Netzwerk: Fire TV aufwecken, HOME drücken (dabei schaltet der Fire TV den Fernseher
+über HDMI-CEC ein) und die RetroHub-App öffnen. Am Fire TV muss dafür unter Einstellungen → Mein Fire TV →
 Entwickleroptionen „ADB-Debugging“ an sein; beim ersten Mal fragt der Fernseher, ob er
 diesem Rechner vertraut („Immer erlauben“).
 """
@@ -70,7 +70,12 @@ class FireTvWake:
             code, out = await self._adb("-s", target, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
             if code != 0:
                 return self._done(False, _explain(out) or "Wecken fehlgeschlagen")
+            # Nur WAKEUP weckt den Fire TV, schickt aber kein CEC an den Fernseher. Die HOME-Taste
+            # macht den Fire TV zur aktiven Quelle („One Touch Play“) – dann geht der Fernseher an.
+            await asyncio.sleep(0.4)
+            await self._adb("-s", target, "shell", "input", "keyevent", "KEYCODE_HOME")
             if cfg.get("open_app", True):
+                await asyncio.sleep(1.5)  # Startseite erst aufbauen lassen, sonst überdeckt sie die App
                 code, out = await self._adb("-s", target, "shell", "am", "start", "-n", APP_COMPONENT)
                 if code != 0 or "Error" in out:
                     return self._done(False, _explain(out) or "App ließ sich nicht öffnen")
