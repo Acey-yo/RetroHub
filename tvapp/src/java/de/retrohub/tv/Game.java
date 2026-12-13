@@ -20,6 +20,10 @@ final class Game {
     boolean favorite;
     long lastPlayed;
     int playCount;
+    /** Änderungszeit des Spielbilds (0 = keins). */
+    long snapVersion;
+    /** Gespielte Zeit in Sekunden. */
+    int playtime;
 
     Game(String id, String system, String title, String sort, String year, String genre, String players,
          String developer, long coverVersion, boolean favorite, long lastPlayed, int playCount, String systemShort) {
@@ -42,6 +46,10 @@ final class Game {
 
     boolean hasCover() {
         return coverVersion > 0;
+    }
+
+    boolean hasSnap() {
+        return snapVersion > 0;
     }
 
     private static long stableIdOf(String id) {

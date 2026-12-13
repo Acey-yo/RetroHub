@@ -132,6 +132,8 @@ def write_base_config(settings) -> Path:
         "savestate_auto_load": ra.get("autosave_state", True),
         "savestate_auto_index": True,
         "savestate_max_keep": "10",
+        # Vorschaubild zu jedem Spielstand (fürs RetroHub-Menü im Spiel)
+        "savestate_thumbnail_enable": True,
         "rewind_enable": ra.get("rewind", False),
         # Netzwerk-Befehle: RetroHub beendet Spiele darüber sauber (nur localhost)
         "network_cmd_enable": True,
@@ -169,6 +171,20 @@ def shader_for(settings, system_id: str) -> Path | None:
     return p if p.is_file() else None
 
 
+def runahead_for(settings, system_id: str) -> tuple[bool, int]:
+    """Run-Ahead für eine Konsole: eigene Einstellung oder die allgemeine Vorgabe."""
+    ra = settings.section("retroarch")
+    per = settings.section("systems").get(system_id, {}).get("runahead", "auto")
+    if per in (None, "", "auto"):
+        frames = max(1, min(3, int(ra.get("runahead_frames", 1) or 1)))
+        return bool(ra.get("runahead")) and system_id in RUNAHEAD_SYSTEMS, frames
+    try:
+        frames = max(0, min(3, int(per)))
+    except (TypeError, ValueError):
+        frames = 0
+    return frames > 0, max(1, frames)
+
+
 def build_command(settings, game: dict) -> tuple[list[str], str]:
     """Liefert (argv, core_id) für ein Spiel."""
     system = BY_ID[game["system"]]
@@ -176,9 +192,10 @@ def build_command(settings, game: dict) -> tuple[list[str], str]:
     exe = find_retroarch() or "retroarch"
     write_base_config(settings)
     ra = settings.section("retroarch")
+    enabled, frames = runahead_for(settings, system.id)
     launch = {
-        "run_ahead_enabled": bool(ra.get("runahead")) and system.id in RUNAHEAD_SYSTEMS,
-        "run_ahead_frames": str(max(1, min(4, int(ra.get("runahead_frames", 1))))),
+        "run_ahead_enabled": enabled,
+        "run_ahead_frames": str(frames),
         "run_ahead_secondary_instance": True,
         "run_ahead_hide_warnings": True,
     }

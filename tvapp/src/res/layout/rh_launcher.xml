@@ -26,6 +26,14 @@
         android:layout_height="match_parent"
         android:background="@drawable/rh_scrim" />
 
+    <!-- Szene aus dem gewählten Spiel, oben rechts, läuft weich aus -->
+    <de.retrohub.tv.HeroImage
+        android:id="@+id/rh_hero"
+        android:layout_width="470dp"
+        android:layout_height="330dp"
+        android:layout_gravity="top|end"
+        android:alpha="0.85" />
+
     <LinearLayout
         android:id="@+id/rh_main"
         android:layout_width="match_parent"

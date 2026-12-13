@@ -128,11 +128,20 @@
     <string name="rh_gm_resume">Weiterspielen</string>
     <string name="rh_gm_save">Spielstand speichern</string>
     <string name="rh_gm_saving">Speichere …</string>
-    <string name="rh_gm_load">Letzten Spielstand laden</string>
+    <string name="rh_gm_load">Spielstand laden</string>
     <string name="rh_gm_load_none">Noch kein Spielstand</string>
     <string name="rh_gm_retroarch">RetroArch-Menü</string>
     <string name="rh_gm_quit">Spiel beenden</string>
     <string name="rh_gm_quit_confirm">Wirklich beenden? Nochmal OK</string>
     <string name="rh_gm_controllers">Controller</string>
     <string name="rh_gm_hint">B oder PS-Taste: weiterspielen</string>
+    <!-- Spielstände, Akku, Spielzeit -->
+    <string name="rh_gm_states_hint">◀ ▶ wählt · OK lädt · B zurück</string>
+    <string name="rh_gm_state_newest">Neuester Spielstand</string>
+    <string name="rh_gm_today">Heute, %1$s</string>
+    <string name="rh_gm_yesterday">Gestern, %1$s</string>
+    <string name="rh_battery_low">Akku fast leer</string>
+    <string name="rh_battery_low_sub">%1$s · %2$d %%</string>
+    <string name="rh_playtime_min">%1$d Min. gespielt</string>
+    <string name="rh_playtime_h">%1$s Std. gespielt</string>
 </resources>

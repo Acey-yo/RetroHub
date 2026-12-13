@@ -239,6 +239,17 @@ class Covers:
         """Cover-Index neu aufbauen lassen (nach Scan, Download oder Upload)."""
         self._index_time = 0.0
 
+    def snap_versions(self) -> dict[str, int]:
+        """Spiel-ID -> Änderungszeit des geladenen Spielbilds (nur eigene Snaps, schnell)."""
+        out: dict[str, int] = {}
+        try:
+            for e in os.scandir(SNAP_DIR):
+                if e.is_file() and e.name.endswith(".png"):
+                    out[e.name[:-4]] = int(e.stat().st_mtime)
+        except OSError:
+            pass
+        return out
+
     def versions(self, games: list[dict], max_age: float = 300) -> dict[str, int]:
         """Spiel-ID -> Änderungszeit des Covers (0 = keins). Für tausende Spiele schnell, weil jedes
         Verzeichnis nur einmal gelesen wird; das Ergebnis wird zwischengespeichert."""

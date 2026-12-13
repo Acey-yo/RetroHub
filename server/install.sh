@@ -65,6 +65,8 @@ apt-get install -y --no-install-recommends \
   || die "Paketinstallation fehlgeschlagen"
 # optional (Core-Infos; sonst lädt der Installer sie vom libretro-Buildbot)
 apt-get install -y --no-install-recommends libretro-core-info >/dev/null 2>&1 || true
+# optional: ADB zum Wecken des Fire TV, wenn ein Controller eingeschaltet wird
+apt-get install -y --no-install-recommends adb >/dev/null 2>&1 || warn "adb nicht installiert – Fire TV wecken geht dann nicht"
 
 # Der Container nutzt die udev-Datenbank des Hosts (eingeblendet) – eigener udevd stört nur
 systemctl mask systemd-udevd.service systemd-udevd-control.socket systemd-udevd-kernel.socket >/dev/null 2>&1 || true

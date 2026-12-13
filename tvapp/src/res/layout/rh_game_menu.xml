@@ -1,91 +1,112 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- RetroHub-Menü im Spiel (PS-Taste): liegt über dem Stream, Spiel ist pausiert -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- RetroHub-Menü im Spiel (PS-Taste): liegt über dem Stream, Spiel ist pausiert.
+     Scrollt, wenn der Bildschirm kleiner ist als das Menü (z. B. größere Schrift am Fire TV). -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rh_gm_scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#CC000000">
+    android:background="#CC000000"
+    android:fillViewport="true"
+    android:scrollbars="none">
 
-    <LinearLayout
-        android:layout_width="760dp"
+    <FrameLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="@drawable/rh_glass"
-        android:orientation="vertical"
-        android:paddingStart="30dp"
-        android:paddingTop="26dp"
-        android:paddingEnd="30dp"
-        android:paddingBottom="22dp">
-
-        <TextView
-            android:id="@+id/rh_gm_paused"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/rh_gm_paused"
-            android:textColor="@color/rh_text_2"
-            android:textSize="15sp" />
-
-        <TextView
-            android:id="@+id/rh_gm_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:textColor="@color/rh_text"
-            android:textSize="28sp" />
+        android:paddingTop="20dp"
+        android:paddingBottom="20dp">
 
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="760dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:orientation="horizontal">
+            android:layout_gravity="center"
+            android:background="@drawable/rh_glass"
+            android:orientation="vertical"
+            android:paddingStart="28dp"
+            android:paddingTop="20dp"
+            android:paddingEnd="28dp"
+            android:paddingBottom="16dp">
 
-            <LinearLayout
-                android:id="@+id/rh_gm_actions"
-                android:layout_width="330dp"
+            <TextView
+                android:id="@+id/rh_gm_paused"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:text="@string/rh_gm_paused"
+                android:textColor="@color/rh_text_2"
+                android:textSize="14sp" />
 
-            <LinearLayout
-                android:layout_width="0dp"
+            <TextView
+                android:id="@+id/rh_gm_title"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="30dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/rh_text"
+                android:textSize="24sp" />
 
-                <TextView
-                    android:id="@+id/rh_gm_ctrl_head"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/rh_gm_controllers"
-                    android:textColor="@color/rh_text_2"
-                    android:textSize="15sp" />
+            <!-- Hauptansicht: Aktionen links, Controller rechts -->
+            <LinearLayout
+                android:id="@+id/rh_gm_body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal">
 
                 <LinearLayout
-                    android:id="@+id/rh_gm_ctrls"
-                    android:layout_width="match_parent"
+                    android:id="@+id/rh_gm_actions"
+                    android:layout_width="330dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
                     android:orientation="vertical" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="28dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/rh_gm_ctrl_head"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/rh_gm_controllers"
+                        android:textColor="@color/rh_text_2"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:id="@+id/rh_gm_ctrls"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
             </LinearLayout>
+
+            <!-- Spielstand wählen: die letzten drei mit Vorschaubild -->
+            <LinearLayout
+                android:id="@+id/rh_gm_states"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/rh_gm_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textColor="@color/rh_text"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/rh_gm_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/rh_gm_hint"
+                android:textColor="@color/rh_text_3"
+                android:textSize="13sp" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/rh_gm_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:textColor="@color/rh_text"
-            android:textSize="15sp" />
-
-        <TextView
-            android:id="@+id/rh_gm_hint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/rh_gm_hint"
-            android:textColor="@color/rh_text_3"
-            android:textSize="13sp" />
-    </LinearLayout>
-</FrameLayout>
+    </FrameLayout>
+</ScrollView>

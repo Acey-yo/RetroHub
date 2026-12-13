@@ -20,10 +20,12 @@ from . import __version__, retroarch
 from .config import DATA_DIR, WEB_DIR, Settings
 from .controllers import ControllerRegistry, PairingWindow, norm_addr, registry_path
 from .covers import Covers
+from .homeassistant import HomeAssistantLink
 from .events import EventHub
 from .inputlink import InputLink
 from .library import Library
 from .overlay import Overlay
+from .wake import FireTvWake
 from .session import SessionManager, apply_output, chromium_binary, runtime_dir
 from .sunshine import Sunshine, SunshineError
 from .systems import BY_ID, SYSTEMS
@@ -40,6 +42,26 @@ inputlink = InputLink(events)
 registry = ControllerRegistry(registry_path(DATA_DIR), settings)
 pairing = PairingWindow(inputlink, events)
 overlay = Overlay(session, inputlink, events, settings, has_viewer=lambda: _tv_clients > 0)
+wake = FireTvWake(settings)
+
+
+async def _ha_command(cmd: str) -> None:
+    """Tasten aus Home Assistant."""
+    log.info("Home Assistant: %s", cmd)
+    if cmd == "stop" and session.state == "playing":
+        await session.stop_game()
+    elif cmd == "pairing":
+        if inputlink.status.get("online"):
+            await pairing.open()
+    elif cmd == "wake":
+        await wake.wake("Home Assistant", force=True)
+
+
+ha = HomeAssistantLink(settings, _ha_command)
+# Akku-Warnung: Controller, die schon gewarnt wurden (erst über 25 % wieder scharf)
+_battery_warned: set[str] = set()
+_connected_before: set[str] | None = None
+BATTERY_WARN, BATTERY_REARM = 15, 25
 ADMIN_TOKEN = os.environ.get("RETROHUB_ADMIN_TOKEN", "")
 REPO = os.environ.get("RETROHUB_REPO", "Acey-yo/RetroHub")
 DOWNLOAD_DIR = DATA_DIR / "download"
@@ -119,6 +141,7 @@ async def _session_follower() -> None:
                 continue
             await inputlink.configure(settings.section("input"), ev.get("state") == "playing")
             await overlay.session_changed(ev.get("state"))
+            ha.update_session(session.snapshot())
             if not ev.get("stream_active") and sunshine.restart_pending:
                 await sunshine.restart()
     finally:
@@ -152,7 +175,8 @@ def _start_cover_fetch(system: str | None = None) -> bool:
 
 
 def _on_controller_status(status: dict) -> dict:
-    """Jeder Status vom Input-Daemon: Controller-Liste pflegen, neue melden."""
+    """Jeder Status vom Input-Daemon: Controller-Liste pflegen, neue melden, Akku prüfen, wecken."""
+    global _connected_before
     before = set(registry.profiles())
     for c in registry.observe(status):
         name = c.get("model") or "Controller"
@@ -160,7 +184,24 @@ def _on_controller_status(status: dict) -> dict:
         events.publish({"type": "controller_new", "bt_addr": c["bt_addr"], "name": name})
     if set(registry.profiles()) != before:
         asyncio.create_task(inputlink.set_profiles(registry.profiles()))
-    return {"list": registry.list(), "pairing": pairing.snapshot()}
+    items = registry.list()
+    connected = {c["bt_addr"] for c in items if c["connected"]}
+    # Controller eingeschaltet, keine App offen -> Fire TV wecken (nicht beim Start des Servers)
+    if _connected_before is not None and connected - _connected_before and _tv_clients == 0 \
+            and session.state != "playing":
+        asyncio.create_task(wake.wake("Controller eingeschaltet"))
+    _connected_before = connected if status.get("online") else _connected_before
+    for c in items:
+        bat = c["battery"]
+        if not c["connected"] or bat is None or bat >= BATTERY_REARM:
+            _battery_warned.discard(c["bt_addr"])
+        elif bat <= BATTERY_WARN and c["bt_addr"] not in _battery_warned:
+            _battery_warned.add(c["bt_addr"])
+            log.info("Akku fast leer: %s (%d %%)", c["name"], bat)
+            events.publish({"type": "battery_low", "bt_addr": c["bt_addr"], "name": c["name"],
+                            "battery": bat, "pad": c["pad"]})
+    ha.update_controllers(items)
+    return {"list": items, "pairing": pairing.snapshot()}
 
 
 async def _on_home_tap(msg: dict) -> None:
@@ -171,6 +212,9 @@ async def _on_home_tap(msg: dict) -> None:
 async def lifespan(app: FastAPI):
     inputlink.on_status = _on_controller_status
     inputlink.on_home_tap = _on_home_tap
+    ha.start(asyncio.get_running_loop())
+    ha.update_session(session.snapshot())
+    ha.update_controllers(registry.list())
     inputlink.start()
     await inputlink.set_profiles(registry.profiles())
     await inputlink.configure(settings.section("input"), False)
@@ -185,6 +229,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_refresh_library())
     yield
     follower.cancel()
+    ha.stop()
     await inputlink.stop()
     if session.stream_active:
         await session.stream_stop("RetroHub wird beendet")
@@ -244,6 +289,7 @@ class ControllerRumbleBody(BaseModel):
 
 class OverlayBody(BaseModel):
     action: str
+    slot: int | None = None
 
 
 class TvPairBody(BaseModel):
@@ -341,6 +387,7 @@ async def game_backdrop(gid: str, v: str | None = None):
 def _tv_library() -> dict:
     rows = library.all_rows()
     versions = covers.versions(rows)
+    snaps = covers.snap_versions()
     systems_out = [{k: s[k] for k in ("id", "name", "short", "maker", "year", "colors", "games")}
                    for s in library.systems_summary() if s["enabled"] and s["games"] > 0]
     enabled = {s["id"] for s in systems_out}
@@ -353,6 +400,7 @@ def _tv_library() -> dict:
             "f": 1 if r["favorite"] else 0, "lp": int(r["last_played"] or 0), "n": r["play_count"] or 0,
             "y": (r["year"] or "")[:4], "g": r["genre"] or "", "p": r["players"] or "",
             "d": r["developer"] or "", "c": versions.get(r["id"], 0),
+            "sn": snaps.get(r["id"], 0), "pt": int(r["playtime"] or 0),
         })
     return {"version": __version__, "systems": systems_out, "games": games_out}
 
@@ -494,6 +542,8 @@ async def put_settings(patch: dict):
             if "core" in val and val["core"] not in [c.id for c in BY_ID[sid].cores]:
                 raise HTTPException(400, f"Unbekannter Core {val['core']}")
     data = settings.update(patch)
+    if "homeassistant" in patch:
+        ha.configure()
     await inputlink.set_profiles(registry.profiles())  # Standard-Totzone kann sich geändert haben
     await inputlink.configure(data["input"], session.state == "playing")
     if "stream" in patch:
@@ -687,6 +737,7 @@ async def _controller_remove(addr: str) -> dict:
     a = _addr_or_404(addr)
     await inputlink.send({"cmd": "forget_controller", "bt_addr": a})
     registry.remove(a)
+    ha.remove_controller(a)
     fixed = dict(settings.get("input", "fixed_slots", {}) or {})
     if a in fixed:
         fixed.pop(a)
@@ -762,6 +813,17 @@ async def tv_controller_rumble(addr: str, body: ControllerRumbleBody, request: R
     return await _controller_rumble(addr, body)
 
 
+@app.get("/api/integrations", dependencies=admin)
+async def integrations():
+    """Zustand von Home Assistant (MQTT) und Fire-TV-Wecken für die Weboberfläche."""
+    return {"homeassistant": ha.status(), "wake": wake.snapshot()}
+
+
+@app.post("/api/wake/test", dependencies=admin)
+async def wake_test():
+    return await wake.wake("Test", force=True)
+
+
 @app.get("/api/tv/overlay")
 async def tv_overlay_state():
     return overlay.snapshot()
@@ -769,7 +831,13 @@ async def tv_overlay_state():
 
 @app.post("/api/tv/overlay")
 async def tv_overlay(body: OverlayBody):
-    return await overlay.action(body.action)
+    return await overlay.action(body.action, body.slot)
+
+
+@app.get("/api/tv/overlay/states/{slot}/thumb")
+async def tv_overlay_thumb(slot: int, v: str | None = None):
+    """Vorschaubild eines Spielstands des laufenden Spiels."""
+    return await _image_response(overlay.thumb_path(slot), None, bool(v))
 
 
 @app.post("/api/esp32/{esp_id}/cmd", dependencies=admin)

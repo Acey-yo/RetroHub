@@ -3,6 +3,8 @@ package de.retrohub.tv;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.graphics.Rect;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,18 +15,25 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.limelight.Game;
 import com.limelight.R;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -55,9 +64,19 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
     // sichtbare Ebene
     private Root view;
     private View focusBefore;
+    private ScrollView scroll;
+    private LinearLayout body;
     private LinearLayout actionsBox;
     private LinearLayout ctrlBox;
+    private LinearLayout statesBox;
     private TextView status;
+    private TextView hint;
+    // Spielstand wählen
+    private boolean statesMode;
+    private int stateSel;
+    private final List<View> stateViews = new ArrayList<>();
+    // Hinweis „Akku fast leer“
+    private View notice;
     private final List<String> actions = new ArrayList<>();
     private final List<TextView> actionViews = new ArrayList<>();
     private int selected;
@@ -109,6 +128,8 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
             }
         } else if ("overlay_msg".equals(type)) {
             setStatus(ev.optString("text"));
+        } else if ("battery_low".equals(type)) {
+            showBatteryLow(ev);
         } else if ("controllers".equals(type)) {
             if (ev.has("list")) {
                 controllers = Controllers.parse(ev.optJSONArray("list"));
@@ -145,6 +166,9 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
     public void onActivityPaused(Activity a) {
         if (view != null && view.getContext() == a) {
             detach();
+        }
+        if (notice != null && notice.getContext() == a) {
+            removeNotice();
         }
         if (current == a) {
             current = null;
@@ -186,6 +210,9 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         }
         JSONObject game = state.optJSONObject("game");
         ((TextView) view.findViewById(R.id.rh_gm_title)).setText(game != null ? game.optString("title") : "");
+        if (statesMode && stateCount() == 0) {
+            leaveStates();
+        }
         buildActions(state.optBoolean("has_state"));
         renderControllers();
         if (fresh) {
@@ -204,9 +231,15 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         LayoutInflater.from(a).inflate(R.layout.rh_game_menu, view, true);
         Fonts.applyText(view);
         Fonts.display((TextView) view.findViewById(R.id.rh_gm_title));
+        scroll = view.findViewById(R.id.rh_gm_scroll);
+        scroll.setFocusable(false);
+        body = view.findViewById(R.id.rh_gm_body);
         actionsBox = view.findViewById(R.id.rh_gm_actions);
         ctrlBox = view.findViewById(R.id.rh_gm_ctrls);
+        statesBox = view.findViewById(R.id.rh_gm_states);
         status = view.findViewById(R.id.rh_gm_status);
+        hint = view.findViewById(R.id.rh_gm_hint);
+        statesMode = false;
         focusBefore = a.getWindow().getDecorView().findFocus();
         content.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -233,6 +266,8 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         }
         view = null;
         actionViews.clear();
+        stateViews.clear();
+        statesMode = false;
         if (focusBefore != null && focusBefore.isAttachedToWindow()) {
             focusBefore.requestFocus();
         }
@@ -260,7 +295,7 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         TextView b = new TextView(c);
         b.setText(label);
         b.setTypeface(Fonts.bold());
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         b.setTextColor(c.getResources().getColorStateList(R.color.rh_sel_text));
         b.setBackgroundResource(R.drawable.rh_key_bg);
         b.setGravity(Gravity.CENTER_VERTICAL);
@@ -274,8 +309,8 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
                 activate();
             }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (46 * d));
-        lp.topMargin = actions.isEmpty() ? 0 : (int) (8 * d);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (42 * d));
+        lp.topMargin = actions.isEmpty() ? 0 : (int) (6 * d);
         actionsBox.addView(b, lp);
         actions.add(key);
         actionViews.add(b);
@@ -289,6 +324,18 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         for (int i = 0; i < actionViews.size(); i++) {
             actionViews.get(i).setSelected(i == selected);
         }
+        reveal(actionViews.get(selected));
+    }
+
+    /** Gewählten Eintrag ins Bild scrollen (wenn das Menü größer als der Bildschirm ist). */
+    private static void reveal(final View v) {
+        v.post(new Runnable() {
+            @Override
+            public void run() {
+                int pad = (int) (28 * v.getResources().getDisplayMetrics().density);
+                v.requestRectangleOnScreen(new Rect(0, -pad, v.getWidth(), v.getHeight() + pad), false);
+            }
+        });
     }
 
     private void move(int step) {
@@ -331,10 +378,177 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         if (A_SAVE.equals(key)) {
             setStatus(view.getContext().getString(R.string.rh_gm_saving));
         }
+        if (A_LOAD.equals(key) && stateCount() > 0) {
+            enterStates();
+            return;
+        }
         send(key, key);
     }
 
+    // ------------------------------------------------------------------ Spielstand wählen
+    private int stateCount() {
+        JSONArray arr = state.optJSONArray("states");
+        return arr == null ? 0 : Math.min(3, arr.length());
+    }
+
+    private void enterStates() {
+        statesMode = true;
+        body.setVisibility(View.GONE);
+        statesBox.setVisibility(View.VISIBLE);
+        hint.setText(R.string.rh_gm_states_hint);
+        setStatus("");
+        buildStates();
+        selectState(0);
+    }
+
+    private void leaveStates() {
+        statesMode = false;
+        if (view == null) {
+            return;
+        }
+        statesBox.setVisibility(View.GONE);
+        body.setVisibility(View.VISIBLE);
+        hint.setText(R.string.rh_gm_hint);
+        int i = actions.indexOf(A_LOAD);
+        if (i >= 0) {
+            select(i);
+        }
+    }
+
+    private void buildStates() {
+        Context c = view.getContext();
+        float d = c.getResources().getDisplayMetrics().density;
+        statesBox.removeAllViews();
+        stateViews.clear();
+        JSONArray arr = state.optJSONArray("states");
+        int n = stateCount();
+        for (int i = 0; i < n; i++) {
+            final JSONObject st = arr.optJSONObject(i);
+            if (st == null) {
+                continue;
+            }
+            final int index = stateViews.size();
+            LinearLayout card = new LinearLayout(c);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackgroundResource(R.drawable.rh_key_bg);
+            int pad = (int) (8 * d);
+            card.setPadding(pad, pad, pad, pad);
+            card.setClickable(true);
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectState(index);
+                    loadSelectedState();
+                }
+            });
+            final ImageView img = new ImageView(c);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setBackgroundColor(0x33000000);
+            img.setImageResource(R.drawable.rh_mark);
+            img.setScaleType(st.optBoolean("thumb") ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.CENTER_INSIDE);
+            card.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (150 * d)));
+            if (st.optBoolean("thumb")) {
+                String url = Api.base + "/api/tv/overlay/states/" + st.optInt("slot") + "/thumb?v=" + st.optLong("v");
+                ImageLoader.get(c).load(img, url, 480, false, new ImageLoader.Callback() {
+                    @Override
+                    public void onLoaded(ImageLoader.Entry e, boolean immediate) {
+                        BitmapDrawable bd = new BitmapDrawable(img.getResources(), e.bitmap);
+                        bd.setFilterBitmap(false);  // Pixel scharf lassen
+                        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        img.setImageDrawable(bd);
+                    }
+                });
+            }
+            TextView when = new TextView(c);
+            when.setText(formatTime(c, st.optLong("time") * 1000L));
+            when.setTypeface(Fonts.bold());
+            when.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            when.setTextColor(c.getResources().getColorStateList(R.color.rh_sel_text));
+            when.setDuplicateParentStateEnabled(true);
+            when.setPadding(pad / 2, pad, 0, 0);
+            card.addView(when);
+            TextView sub = new TextView(c);
+            sub.setText(index == 0 ? c.getString(R.string.rh_gm_state_newest) : " ");
+            sub.setTypeface(Fonts.text());
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            sub.setTextColor(c.getResources().getColorStateList(R.color.rh_sel_text));
+            sub.setDuplicateParentStateEnabled(true);
+            sub.setAlpha(0.8f);
+            sub.setPadding(pad / 2, 0, 0, 0);
+            card.addView(sub);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            lp.leftMargin = index == 0 ? 0 : (int) (6 * d);
+            lp.rightMargin = (int) (6 * d);
+            statesBox.addView(card, lp);
+            stateViews.add(card);
+        }
+        // weniger als drei: Platz rechts frei lassen, Karten nicht strecken
+        for (int i = stateViews.size(); i < 3; i++) {
+            statesBox.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
+        }
+    }
+
+    private void selectState(int idx) {
+        if (stateViews.isEmpty()) {
+            return;
+        }
+        stateSel = Math.max(0, Math.min(stateViews.size() - 1, idx));
+        for (int i = 0; i < stateViews.size(); i++) {
+            stateViews.get(i).setSelected(i == stateSel);
+        }
+        reveal(stateViews.get(stateSel));
+    }
+
+    private void loadSelectedState() {
+        JSONArray arr = state.optJSONArray("states");
+        JSONObject st = arr == null ? null : arr.optJSONObject(stateSel);
+        if (st == null || busy) {
+            return;
+        }
+        send(A_LOAD, A_LOAD, st.optInt("slot"));
+    }
+
+    /** „Heute, 20:41“, „Gestern, 19:58“ oder „12.12., 18:03“. */
+    static String formatTime(Context c, long millis) {
+        Calendar then = Calendar.getInstance();
+        then.setTimeInMillis(millis);
+        Calendar now = Calendar.getInstance();
+        String time = new SimpleDateFormat("HH:mm", Locale.GERMAN).format(new Date(millis));
+        int days = (now.get(Calendar.YEAR) - then.get(Calendar.YEAR)) * 366
+                + now.get(Calendar.DAY_OF_YEAR) - then.get(Calendar.DAY_OF_YEAR);
+        if (days == 0) {
+            return c.getString(R.string.rh_gm_today, time);
+        }
+        if (days == 1) {
+            return c.getString(R.string.rh_gm_yesterday, time);
+        }
+        return new SimpleDateFormat("dd.MM., HH:mm", Locale.GERMAN).format(new Date(millis));
+    }
+
     private void handleNav(String action) {
+        if (statesMode) {
+            switch (action) {
+                case "left":
+                    selectState(stateSel - 1);
+                    break;
+                case "right":
+                    selectState(stateSel + 1);
+                    break;
+                case "a":
+                    loadSelectedState();
+                    break;
+                case "b":
+                    leaveStates();
+                    break;
+                case "home":
+                case "start":
+                    send(A_CLOSE, A_CLOSE);
+                    break;
+                default:
+                    break;
+            }
+            return;
+        }
         switch (action) {
             case "up":
                 move(-1);
@@ -359,6 +573,93 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         if (status != null) {
             status.setText(text == null ? "" : text);
         }
+    }
+
+    // ------------------------------------------------------------------ Akku fast leer
+    private final Runnable hideNotice = new Runnable() {
+        @Override
+        public void run() {
+            if (notice != null) {
+                final View n = notice;
+                n.animate().alpha(0f).setDuration(300).withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (notice == n) {
+                            removeNotice();
+                        }
+                    }
+                }).start();
+            }
+        }
+    };
+
+    /** Kleiner Hinweis oben rechts – auch im laufenden Spiel, ohne es zu unterbrechen. */
+    private void showBatteryLow(JSONObject ev) {
+        if (current == null || current.isFinishing()) {
+            return;
+        }
+        removeNotice();
+        Context c = current;
+        Fonts.init(c);
+        float d = c.getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setBackgroundResource(R.drawable.rh_glass_dense);
+        box.setPadding((int) (18 * d), (int) (12 * d), (int) (20 * d), (int) (12 * d));
+        BatteryView bat = new BatteryView(c);
+        bat.setPercent(ev.optInt("battery", 0));
+        box.addView(bat);
+        LinearLayout texts = new LinearLayout(c);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding((int) (12 * d), 0, 0, 0);
+        TextView t = new TextView(c);
+        t.setText(R.string.rh_battery_low);
+        t.setTypeface(Fonts.bold());
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setTextColor(0xFFFFFFFF);
+        TextView sub = new TextView(c);
+        int pad = ev.isNull("pad") ? 0 : ev.optInt("pad");
+        String who = ev.optString("name", "Controller") + (pad > 0 ? " · " + c.getString(R.string.rh_ctrl_player, pad) : "");
+        sub.setText(c.getString(R.string.rh_battery_low_sub, who, ev.optInt("battery", 0)));
+        sub.setTypeface(Fonts.text());
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sub.setTextColor(0xC2FFFFFF);
+        texts.addView(t);
+        texts.addView(sub);
+        box.addView(texts);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        lp.topMargin = (int) (24 * d);
+        lp.rightMargin = (int) (28 * d);
+        ViewGroup content = current.findViewById(android.R.id.content);
+        content.addView(box, lp);
+        box.setAlpha(0f);
+        box.setTranslationY(-12 * d);
+        box.animate().alpha(1f).translationY(0).setDuration(220).start();
+        notice = box;
+        ui.removeCallbacks(hideNotice);
+        ui.postDelayed(hideNotice, 6000);
+    }
+
+    private void removeNotice() {
+        ui.removeCallbacks(hideNotice);
+        if (notice != null) {
+            ViewGroup parent = (ViewGroup) notice.getParent();
+            if (parent != null) {
+                parent.removeView(notice);
+            }
+            notice = null;
+        }
+    }
+
+    /** Für Tests. */
+    static View noticeView() {
+        return instance == null ? null : instance.notice;
+    }
+
+    static boolean inStatesMode() {
+        return instance != null && instance.statesMode;
     }
 
     // ------------------------------------------------------------------ Controller und Akku
@@ -440,7 +741,11 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
     }
 
     // ------------------------------------------------------------------ Aktionen
-    private void send(final String action, final String shownAs) {
+    private void send(String action, String shownAs) {
+        send(action, shownAs, -1);
+    }
+
+    private void send(final String action, final String shownAs, final int slot) {
         if (shownAs != null) {
             busy = true;
         }
@@ -450,7 +755,11 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
                 JSONObject res = null;
                 String error = null;
                 try {
-                    res = Api.post("/api/tv/overlay", new JSONObject().put("action", action), 8000);
+                    JSONObject body = new JSONObject().put("action", action);
+                    if (slot >= 0) {
+                        body.put("slot", slot);
+                    }
+                    res = Api.post("/api/tv/overlay", body, 8000);
                 } catch (IOException e) {
                     error = e.getMessage();
                 } catch (JSONException e) {
@@ -484,6 +793,9 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
                         } else if (A_SAVE.equals(action) && result.optBoolean("has_state")) {
                             try {
                                 state.put("has_state", true);
+                                if (result.has("states")) {
+                                    state.put("states", result.optJSONArray("states"));
+                                }
                             } catch (JSONException ignored) {
                                 // bleibt deaktiviert
                             }
@@ -506,6 +818,33 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         public boolean dispatchKeyEvent(KeyEvent e) {
             boolean up = e.getAction() == KeyEvent.ACTION_UP;
             boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+            if (statesMode) {
+                switch (e.getKeyCode()) {
+                    case KeyEvent.KEYCODE_DPAD_LEFT:
+                    case KeyEvent.KEYCODE_DPAD_RIGHT:
+                        if (down) {
+                            selectState(stateSel + (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1));
+                        }
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:
+                    case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    case KeyEvent.KEYCODE_BUTTON_A:
+                        if (up) {
+                            loadSelectedState();
+                        }
+                        return true;
+                    case KeyEvent.KEYCODE_BACK:
+                    case KeyEvent.KEYCODE_BUTTON_B:
+                    case KeyEvent.KEYCODE_ESCAPE:
+                        if (up) {
+                            leaveStates();
+                        }
+                        return true;
+                    default:
+                        break;
+                }
+            }
             switch (e.getKeyCode()) {
                 case KeyEvent.KEYCODE_DPAD_UP:
                     if (down) {

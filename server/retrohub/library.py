@@ -341,6 +341,14 @@ class Library:
     def public(row: dict) -> dict:
         return {k: row.get(k) for k in PUBLIC_FIELDS}
 
+    def _runahead_auto(self, system_id: str) -> int:
+        """Bilder Run-Ahead, die „Vorgabe“ für diese Konsole bedeutet (0 = aus)."""
+        from .retroarch import RUNAHEAD_SYSTEMS
+        ra = self.settings.section("retroarch")
+        if not ra.get("runahead") or system_id not in RUNAHEAD_SYSTEMS:
+            return 0
+        return max(1, min(3, int(ra.get("runahead_frames", 1) or 1)))
+
     def systems_summary(self) -> list[dict]:
         counts = {r["system"]: r["n"] for r in self._rows("SELECT system, COUNT(*) AS n FROM games GROUP BY system")}
         folders = self.system_folders()
@@ -353,6 +361,8 @@ class Library:
                 "folder": [str(f) for f in folders.get(s.id, [])],
                 "enabled": enabled.get(s.id, {}).get("enabled", True),
                 "core": enabled.get(s.id, {}).get("core", s.default_core),
+                "runahead": enabled.get(s.id, {}).get("runahead", "auto"),
+                "runahead_auto": self._runahead_auto(s.id),
                 "cores": [{"id": c.id, "name": c.name, "note": c.note} for c in s.cores],
                 "bios": [{"file": b.file, "required": b.required, "note": b.note} for b in s.bios],
                 "extensions": list(s.extensions),

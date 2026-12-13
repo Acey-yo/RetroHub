@@ -1,7 +1,9 @@
 package de.retrohub.tv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -116,6 +118,15 @@ public class LauncherActivityTest {
         }
         String body;
         int code = 200;
+        if (path.endsWith("/snap") || path.endsWith("/thumb")) {
+            byte[] png = android.util.Base64.decode(SCENE_PNG, android.util.Base64.DEFAULT);
+            OutputStream out = sock.getOutputStream();
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + png.length
+                    + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(png);
+            out.flush();
+            return;
+        }
         try {
             if (path.equals("/api/tv/library")) {
                 body = library().toString();
@@ -126,7 +137,7 @@ public class LauncherActivityTest {
             } else if (path.equals("/api/tv/controllers/pairing")) {
                 body = "{\"open\":true,\"left\":120,\"seconds\":120}";
             } else if (path.equals("/api/tv/overlay")) {
-                boolean closing = sent.toString().contains("close");
+                boolean closing = sent.toString().contains("close") || sent.toString().contains("\"load\"");
                 body = "{\"ok\":true,\"open\":" + !closing + "}";
             } else if (path.equals("/api/info")) {
                 body = "{\"name\":\"RetroHub\",\"version\":\"0.3.0\",\"moonlight\":{}}";
@@ -148,6 +159,9 @@ public class LauncherActivityTest {
         out.flush();
     }
 
+    /** Kleine Spielszene (128×112, Pixel) für Spielbild und Spielstand-Vorschau. */
+    static final String SCENE_PNG = "iVBORw0KGgoAAAANSUhEUgAAAIAAAABwCAIAAABZzu+FAAACrklEQVR42u2cL1bDQBCH23kRCASiB0AgEAgEokeo6AEQEUhED4BAICo4QAQSUVGJqEBwgIpKRAWCAyAqEIgIBI++vv5LmszuzrbfT/Dy2jTZ33yZ2dk0pZlmeQOFkxACAAAAAQAACAAAQAAAAAIAABAAAID8KKn8yefb4n1unogwGQAApFOCytScwo9QlMgAACAAAADVXgfELiPrGDIgngygg6QEOa85/tcxlCC6IAAgAAAAAYA2dM9lcx1DBgAAAAgAAEAAAAACAAAQAACAAAAA1Njzu6G915PCfa66F4X7TEbvKuPJOjMygBKE+EJmk+4H4/l2P22TASjyDGiPvgv3ybs6xymjtHNgAMbdY1PHyTa8Pmgl6VdOCQqjQSuZ/wVAmOivbh9oF+S581mNuKNaRAaUir67PACAjyhvUZP/nLst+tf/G8OFhlW1EJEBO1/7uikiUedvqJEr2tQsQfNhOV252Kn7KjYlrq7Z1KyrYlPcdc2H0PPUtylxdc0GZ6yaBxGnp7fMQHFsdQ5VaxIu0zXbnJN3DtlplbOkk5x1gPW8FA82TBm2VhVVO7Dhtv0tFCKDc5J4sxHcvM2OQHzaCBgCs/1Y4s7G9GH9Gfu9nOhXAaBlw/N8oDPsz9AlSPci8nZJhr32y5xdQtnwEJoo7kclTm2cZXdLr3z0Hv3UIiPRL/QoYW04On5ESz8JbkP9LAYrz5YhiQUbRm5MBvHo9lb+YsX30Jsan3XXehTucYYdpNhxEulNjppDlehWLnvwLMzigBN3Ts4vfza8c6Q4GcT7JNJyBthxEulXPdU8ik0nZcYT+7X/N34x6yTe5y128tjM314aKJyaWj9yQzyeDgAEAAAgAAAAlVcynfErSTIAAAgAAEAAAAACAAAQAACAAAAABAAAIADsuX4Bho+oG9Af1acAAAAASUVORK5CYII=";
+
     private static JSONObject library() throws Exception {
         JSONArray systems = new JSONArray()
                 .put(new JSONObject().put("id", "nes").put("name", "Nintendo Entertainment System").put("short", "NES")
@@ -162,7 +176,8 @@ public class LauncherActivityTest {
             games.put(new JSONObject().put("id", String.format("%012x", i + 1)).put("s", i % 2 == 0 ? "nes" : "n64")
                     .put("t", t).put("k", Search.normalize(t)).put("f", 0).put("lp", 0).put("n", 0)
                     .put("y", "199" + (i % 10)).put("g", "").put("p", i % 3 == 0 ? "1-4" : "1").put("d", "")
-                    .put("c", 0));
+                    .put("c", 0).put("sn", t.startsWith("Mario") || t.startsWith("1080") ? 1700000000L : 0)
+                    .put("pt", t.equals("Mario Kart 64") ? 9000 : t.startsWith("1080") ? 1500 : 0));
         }
         return new JSONObject().put("version", "0.3.0").put("systems", systems).put("games", games)
                 .put("session", new JSONObject().put("state", "idle"));
@@ -516,6 +531,60 @@ public class LauncherActivityTest {
         ServerLink.get().onServerEvent(nav("b"));
         waitFor(() -> GameMenu.visibleView() == null, "Menü geschlossen");
         assertTrue(bodies.stream().anyMatch(b -> b.contains("\"close\"")));
+    }
+
+    @Test
+    public void heroSceneAndPlaytime() throws Exception {
+        LauncherActivity a = start();
+        assertEquals("1080 Snowboarding", title(a));
+        TextView meta = a.findViewById(R.id.rh_meta);
+        assertTrue(meta.getText().toString(), meta.getText().toString().contains("25 Min. gespielt"));
+        waitFor(() -> a.hero().bitmap() != null, "Spielbild geladen");
+        // Spiel ohne Bild: Szene blendet aus
+        press(a, KeyEvent.KEYCODE_DPAD_RIGHT);
+        idle(400);
+        assertNull(a.hero().bitmap());
+        press(a, KeyEvent.KEYCODE_BUTTON_X);
+        for (String c : new String[]{"m", "a", "r", "i", "o", " ", "k"}) {
+            a.keyboard().type(c);
+        }
+        idle(400);
+        assertEquals("Mario Kart 64", title(a));
+        assertTrue(meta.getText().toString(), meta.getText().toString().contains("2,5 Std. gespielt"));
+    }
+
+    @Test
+    public void gameMenuLoadsChosenStateAndWarnsBattery() throws Exception {
+        start();
+        long now = System.currentTimeMillis() / 1000;
+        JSONArray states = new JSONArray()
+                .put(new JSONObject().put("slot", 4).put("time", now - 60).put("thumb", true).put("v", 1))
+                .put(new JSONObject().put("slot", 3).put("time", now - 4000).put("thumb", true).put("v", 1))
+                .put(new JSONObject().put("slot", 0).put("time", now - 90000).put("thumb", false).put("v", 0));
+        ServerLink.get().onServerEvent(new JSONObject().put("type", "overlay").put("open", true)
+                .put("game", new JSONObject().put("title", "Super Mario World")).put("has_state", true).put("states", states));
+        idle(100);
+        assertNotNull(GameMenu.visibleView());
+        ServerLink.get().onServerEvent(nav("down"));
+        ServerLink.get().onServerEvent(nav("down"));
+        assertEquals("load", GameMenu.selectedAction());
+        ServerLink.get().onServerEvent(nav("a"));
+        assertTrue(GameMenu.inStatesMode());
+        // B geht zurück ins Menü, nochmal hinein, zweiten Spielstand laden
+        ServerLink.get().onServerEvent(nav("b"));
+        assertFalse(GameMenu.inStatesMode());
+        assertEquals("load", GameMenu.selectedAction());
+        ServerLink.get().onServerEvent(nav("a"));
+        ServerLink.get().onServerEvent(nav("right"));
+        ServerLink.get().onServerEvent(nav("a"));
+        waitFor(() -> bodies.stream().anyMatch(b -> b.contains("\"load\"") && b.contains("\"slot\":3")), "Slot geladen");
+        waitFor(() -> GameMenu.visibleView() == null, "Menü zu");
+        // Akku-Warnung erscheint auch ohne Menü und verschwindet wieder
+        ServerLink.get().onServerEvent(new JSONObject().put("type", "battery_low").put("name", "DualSense")
+                .put("battery", 12).put("pad", 1));
+        assertNotNull(GameMenu.noticeView());
+        idle(6600);
+        assertNull(GameMenu.noticeView());
     }
 
     @Test
