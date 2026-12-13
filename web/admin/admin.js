@@ -214,6 +214,11 @@
             <div class="row-actions"><select data-core="${s.id}" aria-label="Core für ${esc(s.name)}" style="width:auto;max-width:14rem">
               ${s.cores.map((c) => `<option value="${c.id}" ${c.id === s.core ? "selected" : ""}>${esc(c.name)}${c.note ? ` – ${esc(c.note)}` : ""}</option>`).join("")}
             </select>
+            <select data-runahead="${s.id}" aria-label="Run-Ahead für ${esc(s.name)}" title="Run-Ahead: gleicht Eingabeverzögerung aus" style="width:auto">
+              <option value="auto" ${s.runahead === "auto" ? "selected" : ""}>Run-Ahead: Vorgabe (${s.runahead_auto ? `${s.runahead_auto} Bild` : "aus"})</option>
+              ${[[0, "Run-Ahead aus"], [1, "Run-Ahead 1 Bild"], [2, "Run-Ahead 2 Bilder"], [3, "Run-Ahead 3 Bilder"]].map(([v, l]) =>
+                `<option value="${v}" ${String(s.runahead) === String(v) ? "selected" : ""}>${l}</option>`).join("")}
+            </select>
             <label class="check" style="margin:0"><input type="checkbox" data-enabled="${s.id}" ${s.enabled ? "checked" : ""}><span>an</span></label></div>
           </div>`).join("")}</div>
       </section>
@@ -248,6 +253,8 @@
       saveSettings({ systems: { [sel.dataset.core]: { core: sel.value } } }));
     main.querySelectorAll("[data-enabled]").forEach((cb) => cb.onchange = () =>
       saveSettings({ systems: { [cb.dataset.enabled]: { enabled: cb.checked } } }));
+    main.querySelectorAll("[data-runahead]").forEach((sel) => sel.onchange = () =>
+      saveSettings({ systems: { [sel.dataset.runahead]: { runahead: sel.value === "auto" ? "auto" : Number(sel.value) } } }));
     document.getElementById("upBtn").onclick = uploadRom;
     let t;
     document.getElementById("gq").oninput = (e) => { clearTimeout(t); t = setTimeout(() => searchGames(e.target.value), 300); };
@@ -694,7 +701,7 @@
          <div class="grid2">${F.select("retroarch.aspect", "Seitenverhältnis", [["core", "Original"], ["4:3", "4:3"], ["16:9", "16:9 (gestreckt)"], ["full", "Ganzer Bildschirm"]])}
          <div>${F.check("retroarch.integer_scale", "Nur ganzzahlig skalieren", "Gleich große Pixel, dafür schmaler Rand.")}
          ${F.check("retroarch.smooth", "Weichzeichnen")}${F.check("retroarch.show_fps", "Bildrate anzeigen")}</div></div>`)}
-      ${formSection("Reaktionszeit", "Run-Ahead rechnet ein Bild voraus und gleicht so Eingabeverzögerung aus. Wird nur bei leichten Systemen (8/16 Bit, Handhelds) angewendet.",
+      ${formSection("Reaktionszeit", "Run-Ahead rechnet Bilder voraus und gleicht so Eingabeverzögerung aus – ein Bild spart etwa 16 ms. Die Vorgabe gilt für leichte Systeme (8/16 Bit, Handhelds); unter <b>Spiele → Konsolen</b> lässt es sich pro Konsole ändern.",
         `${F.check("retroarch.runahead", "Run-Ahead")}
          <div class="grid2">${F.select("retroarch.runahead_frames", "Bilder voraus", [[1, "1 (empfohlen)"], [2, "2"], [3, "3"]])}
          ${F.number("retroarch.audio_latency", "Audio-Puffer (ms)", "Kleiner = weniger Verzögerung, zu klein knackt.", 'min="16" max="256" step="8"')}</div>`)}
@@ -702,6 +709,73 @@
         `${F.select("retroarch.hotkey_enable", "Taste für Kombinationen", [["select", "Select / Share / −"], ["guide", "Home / PS / Xbox"]])}
          ${F.check("retroarch.autosave_state", "Beim Beenden automatisch speichern und beim Start fortsetzen")}
          ${F.check("retroarch.rewind", "Zurückspulen (L2) erlauben", "Kostet etwas Leistung.")}`)}`;
+  }
+
+  // ------------------------------------------------------------ Smart Home
+  function integrationStatus(st) {
+    const h = st.homeassistant, w = st.wake;
+    const haLine = !h.enabled ? `<span class="dot"></span><div class="grow"><div class="title">Home Assistant</div><div class="sub">Aus</div></div>`
+      : h.connected ? `<span class="dot ok"></span><div class="grow"><div class="title">Home Assistant</div><div class="sub">Mit dem MQTT-Broker ${esc(h.host)} verbunden – RetroHub erscheint dort unter Geräte als „${esc(S.settings.general.server_name)}“.</div></div>`
+      : `<span class="dot bad"></span><div class="grow"><div class="title">Home Assistant</div><div class="sub">${esc(h.error || "Verbinde …")}</div></div>`;
+    const wLine = !w.enabled ? `<span class="dot"></span><div class="grow"><div class="title">Fire TV wecken</div><div class="sub">Aus</div></div>`
+      : `<span class="dot ${w.ok === false ? "bad" : w.ok ? "ok" : ""}"></span><div class="grow"><div class="title">Fire TV wecken</div>
+         <div class="sub">${w.time ? `${esc(w.message)} (${new Date(w.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })})` : "Noch nicht ausgelöst."}${w.adb ? "" : " ADB fehlt – im Container retrohub-update ausführen."}</div></div>`;
+    return `<div class="row">${haLine}</div><div class="row">${wLine}</div>`;
+  }
+
+  async function viewSmartHome() {
+    const st = await api("/api/integrations");
+    main.innerHTML = `
+      <section class="section"><h2>Smart Home</h2>
+        <p class="lead">RetroHub meldet sich bei Home Assistant und kann den Fernseher einschalten, sobald jemand einen Controller anmacht.</p>
+        <div class="panel" id="intStatus">${integrationStatus(st)}</div>
+      </section>
+      ${formSection("Home Assistant (MQTT)", `Über MQTT-Discovery erscheint RetroHub in Home Assistant als Gerät mit <b>Status</b>, <b>Spiel</b>, <b>Spielt</b> und den Tasten <b>Spiel beenden</b>, <b>Controller koppeln</b> und <b>Fernseher einschalten</b>. Jeder Controller wird ein eigenes Gerät mit <b>Akku</b>, <b>Verbunden</b> und <b>Spieler</b>. Den Broker hast du schon, wenn du Zigbee2MQTT nutzt.`,
+        `${F.check("homeassistant.enabled", "Mit Home Assistant verbinden")}
+         <div class="grid2">${F.text("homeassistant.host", "MQTT-Broker", "IP oder Name, z. B. die von Home Assistant.")}
+         ${F.number("homeassistant.port", "Port", "", 'min="1" max="65535"')}</div>
+         <div class="grid2">${F.text("homeassistant.user", "Benutzer", "Leer lassen, wenn der Broker keinen braucht.", 'autocomplete="off"')}
+         ${F.text("homeassistant.password", "Passwort", "", 'type="password" autocomplete="new-password"')}</div>
+         <details><summary>Erweitert</summary><div class="grid2">${F.text("homeassistant.base_topic", "Basis-Thema")}${F.text("homeassistant.discovery_prefix", "Discovery-Präfix")}</div></details>`,
+        async (patch, btn) => { const r = await saveSettings(patch, btn); if (r) setTimeout(refreshIntegrations, 1500); })}
+      <section class="section"><h2>Beispiele für Automationen</h2>
+        <p class="lead">Die Namen der Entitäten können bei dir abweichen – in Home Assistant unter Einstellungen → Geräte → ${esc(S.settings.general.server_name)} nachsehen.</p>
+        <div class="panel"><pre class="code">alias: Licht dimmen beim Spielen
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.retrohub_spielt
+    to: "on"
+actions:
+  - action: light.turn_on
+    target: { area_id: wohnzimmer }
+    data: { brightness_pct: 20 }
+
+alias: Controller-Akku fast leer
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.dualsense_akku
+    below: 20
+actions:
+  - action: notify.notify
+    data: { message: "DualSense: Akku unter 20 %" }</pre></div>
+      </section>
+      ${formSection("Fernseher einschalten", `Schaltest du einen Controller ein, während die RetroHub-App nicht offen ist, weckt RetroHub den Fire TV über ADB und öffnet die App. Über HDMI-CEC geht der Fernseher mit an. Einmalig am Fire TV: Einstellungen → Mein Fire TV → Info → sieben Mal auf den Namen tippen, dann unter Entwickleroptionen <b>ADB-Debugging</b> einschalten. Beim ersten Test fragt der Fernseher, ob er RetroHub vertraut – <b>Immer erlauben</b> wählen.`,
+        `${F.check("wake.enabled", "Fire TV wecken, wenn ein Controller eingeschaltet wird")}
+         ${F.text("wake.firetv_host", "Adresse des Fire TV", "Am Fire TV unter Einstellungen → Mein Fire TV → Info → Netzwerk. Am besten in der Fritzbox fest vergeben.")}
+         ${F.check("wake.open_app", "RetroHub-App öffnen")}
+         <div class="row-actions"><button class="btn small" type="button" id="wakeTest">Jetzt testen</button></div>`,
+        async (patch, btn) => { const r = await saveSettings(patch, btn); if (r) refreshIntegrations(); })}`;
+    document.getElementById("wakeTest").onclick = async (e) => {
+      const r = await run(e.target, () => post("/api/wake/test", {}));
+      if (r) { toast(r.message || "Test gesendet."); refreshIntegrations(); }
+    };
+  }
+
+  async function refreshIntegrations() {
+    if (current() !== "smarthome") return;
+    const box = document.getElementById("intStatus");
+    if (!box) return;
+    try { box.innerHTML = integrationStatus(await api("/api/integrations")); } catch (_) { /* nächster Versuch beim nächsten Speichern */ }
   }
 
   // ------------------------------------------------------------ System
@@ -744,7 +818,7 @@
   }
 
   // ------------------------------------------------------------ Routing
-  const VIEWS = { overview: viewOverview, library: viewLibrary, controllers: viewControllers, stream: viewStream, emulation: viewEmulation, system: viewSystem };
+  const VIEWS = { overview: viewOverview, library: viewLibrary, controllers: viewControllers, stream: viewStream, emulation: viewEmulation, smarthome: viewSmartHome, system: viewSystem };
   function current() { return (location.hash || "#overview").slice(1); }
   async function route() {
     const name = VIEWS[current()] ? current() : "overview";

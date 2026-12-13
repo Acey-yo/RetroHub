@@ -61,7 +61,8 @@ DEFAULTS: dict[str, Any] = {
         "hotkey_enable": "select",   # select | guide
         "autosave_state": True,
     },
-    "systems": {s.id: {"enabled": True, "core": s.default_core} for s in SYSTEMS},
+    # runahead: "auto" = Vorgabe aus „retroarch“, sonst 0 (aus) bis 3 Bilder für diese Konsole
+    "systems": {s.id: {"enabled": True, "core": s.default_core, "runahead": "auto"} for s in SYSTEMS},
     "input": {
         # Standard-Totzone für Controller ohne eigenes Profil
         "deadzone": 0.12,
@@ -74,7 +75,25 @@ DEFAULTS: dict[str, Any] = {
         "user": "admin",
         "password": "",
     },
+    # Home Assistant über MQTT (Discovery): Status, Spiel, Akkus, Tasten
+    "homeassistant": {
+        "enabled": False,
+        "host": "",
+        "port": 1883,
+        "user": "",
+        "password": "",
+        "discovery_prefix": "homeassistant",
+        "base_topic": "retrohub",
+    },
+    # Controller einschalten weckt den Fire TV (per ADB, der Fernseher folgt über HDMI-CEC)
+    "wake": {
+        "enabled": False,
+        "firetv_host": "",
+        "open_app": True,
+    },
 }
+
+SECRET_FIELDS = (("sunshine", "password"), ("homeassistant", "password"))
 
 
 REPLACE_KEYS = (("input", "fixed_slots"),)
@@ -139,8 +158,9 @@ class Settings:
         with self._lock:
             clean = {k: v for k, v in patch.items() if k in DEFAULTS}
             # Platzhalter aus dem Frontend nie als Passwort speichern
-            if clean.get("sunshine", {}).get("password") == "********":
-                clean["sunshine"] = {k: v for k, v in clean["sunshine"].items() if k != "password"}
+            for section, key in SECRET_FIELDS:
+                if isinstance(clean.get(section), dict) and clean[section].get(key) == "********":
+                    clean[section] = {k: v for k, v in clean[section].items() if k != key}
             self._data = _deep_merge(self._data, clean)
             # Diese Werte werden komplett ersetzt statt gemergt (damit Einträge löschbar sind)
             for section, key in REPLACE_KEYS:
@@ -152,6 +172,7 @@ class Settings:
     def public(self) -> dict:
         """Für das Web-Frontend: ohne Passwort."""
         d = self.data
-        if d["sunshine"].get("password"):
-            d["sunshine"]["password"] = "********"
+        for section, key in SECRET_FIELDS:
+            if d.get(section, {}).get(key):
+                d[section][key] = "********"
         return d

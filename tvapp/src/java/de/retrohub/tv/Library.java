@@ -55,9 +55,12 @@ final class Library {
                 JSONObject g = arr.getJSONObject(i);
                 String system = g.optString("s");
                 String shortName = shortNames.get(system);
-                games.add(new Game(g.getString("id"), system, g.optString("t"), g.optString("k"), g.optString("y"),
+                Game game = new Game(g.getString("id"), system, g.optString("t"), g.optString("k"), g.optString("y"),
                         g.optString("g"), g.optString("p"), g.optString("d"), g.optLong("c"), g.optInt("f") == 1,
-                        g.optLong("lp"), g.optInt("n"), shortName == null ? system : shortName));
+                        g.optLong("lp"), g.optInt("n"), shortName == null ? system : shortName);
+                game.snapVersion = g.optLong("sn");
+                game.playtime = g.optInt("pt");
+                games.add(game);
             }
         }
         return new Library(Collections.unmodifiableList(games), Collections.unmodifiableList(systems),

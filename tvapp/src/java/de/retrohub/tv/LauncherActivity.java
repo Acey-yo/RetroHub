@@ -143,6 +143,9 @@ public class LauncherActivity extends Activity
     private View focusBeforeOverlay;
     private Bitmap currentBackdrop;
     private String currentBackdropUrl;
+    private HeroImage hero;
+    private ImageView heroTarget;
+    private String currentHeroUrl;
     private Game pendingBackdrop;
     private String pendingTab;
     private int lift;
@@ -276,6 +279,8 @@ public class LauncherActivity extends Activity
         root = findViewById(R.id.rh_root);
         main = findViewById(R.id.rh_main);
         bgFront = findViewById(R.id.rh_bg_a);
+        hero = findViewById(R.id.rh_hero);
+        heroTarget = new ImageView(this);
         bgFade = findViewById(R.id.rh_bg_b);
         tabs = findViewById(R.id.rh_tabs);
         tabsScroll = findViewById(R.id.rh_tabs_scroll);
@@ -851,6 +856,7 @@ public class LauncherActivity extends Activity
             appendMeta(m, getString(R.string.rh_players, g.players.replace('-', '–')));
         }
         appendMeta(m, g.developer);
+        appendMeta(m, playtimeText(this, g.playtime));
         meta.setText(m);
         buildHints(running);
         if (pos >= 0 && pos < letterOfPos.length && letters.length > 0) {
@@ -896,6 +902,7 @@ public class LauncherActivity extends Activity
         @Override
         public void run() {
             final Game g = pendingBackdrop;
+            showHero(g);
             final String url = g != null && g.hasCover() ? Api.backdropUrl(g) : null;
             if (url == null ? currentBackdropUrl == null : url.equals(currentBackdropUrl)) {
                 return;
@@ -915,6 +922,45 @@ public class LauncherActivity extends Activity
             });
         }
     };
+
+    /** Spielszene oben rechts (geladene Snaps von libretro-thumbnails). */
+    private void showHero(Game g) {
+        final String url = g != null && g.hasSnap() ? Api.snapUrl(g) : null;
+        if (url == null ? currentHeroUrl == null : url.equals(currentHeroUrl)) {
+            return;
+        }
+        currentHeroUrl = url;
+        if (url == null) {
+            hero.show(null);
+            return;
+        }
+        images.load(heroTarget, url, 640, false, new ImageLoader.Callback() {
+            @Override
+            public void onLoaded(ImageLoader.Entry e, boolean immediate) {
+                if (url.equals(currentHeroUrl)) {
+                    hero.show(e.bitmap);
+                }
+            }
+        });
+    }
+
+    /** Für Tests. */
+    HeroImage hero() {
+        return hero;
+    }
+
+    static String playtimeText(android.content.Context c, int seconds) {
+        if (seconds < 60) {
+            return "";
+        }
+        if (seconds < 3600) {
+            return c.getString(R.string.rh_playtime_min, seconds / 60);
+        }
+        double h = seconds / 3600.0;
+        String v = h < 10 ? String.format(java.util.Locale.GERMAN, "%.1f", h).replace(",0", "")
+                : String.valueOf(Math.round(h));
+        return c.getString(R.string.rh_playtime_h, v);
+    }
 
     private void scheduleBackdrop(Game g) {
         pendingBackdrop = g;

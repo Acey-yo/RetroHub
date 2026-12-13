@@ -77,6 +77,41 @@ public class ScreenshotsTest {
     }
 
     @Test
+    public void homeWithScene() throws Exception {
+        LauncherActivity a = h.start();
+        LauncherActivityTest.waitFor(() -> a.hero().bitmap() != null, "Spielbild");
+        LauncherActivityTest.idle(600);
+        shot(a, "0_startseite_spielbild");
+    }
+
+    @Test
+    public void gameMenuStates() throws Exception {
+        LauncherActivity a = h.start();
+        long now = System.currentTimeMillis() / 1000;
+        org.json.JSONArray states = new org.json.JSONArray()
+                .put(new JSONObject().put("slot", 4).put("time", now - 60).put("thumb", true).put("v", 1))
+                .put(new JSONObject().put("slot", 3).put("time", now - 90000).put("thumb", true).put("v", 2))
+                .put(new JSONObject().put("slot", 0).put("time", now - 400000).put("thumb", true).put("v", 3));
+        ServerLink.get().onServerEvent(new JSONObject().put("type", "overlay").put("open", true)
+                .put("game", new JSONObject().put("title", "Super Mario World")).put("has_state", true).put("states", states));
+        LauncherActivityTest.idle(200);
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("down"));
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("down"));
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("a"));
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("right"));
+        LauncherActivityTest.idle(800);
+        shot(a, "2b_spielstand_waehlen");
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("b"));
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("b"));
+        LauncherActivityTest.waitFor(() -> GameMenu.visibleView() == null, "Menü zu");
+        ServerLink.get().onServerEvent(new JSONObject().put("type", "battery_low").put("name", "DualSense")
+                .put("battery", 12).put("pad", 1));
+        LauncherActivityTest.idle(300);
+        shot(a, "2c_akku_warnung");
+        LauncherActivityTest.idle(7000);
+    }
+
+    @Test
     public void gameMenu() throws Exception {
         LauncherActivity a = h.start();
         ServerLink.get().onServerEvent(new JSONObject().put("type", "controllers")

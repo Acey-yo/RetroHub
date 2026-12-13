@@ -123,6 +123,10 @@ final class Api {
         return base + "/api/games/" + enc(g.id) + "/cover?w=" + width + "&v=" + g.coverVersion;
     }
 
+    static String snapUrl(Game g) {
+        return base + "/api/games/" + enc(g.id) + "/snap?v=" + g.snapVersion;
+    }
+
     static String backdropUrl(Game g) {
         return base + "/api/games/" + enc(g.id) + "/backdrop?v=" + g.coverVersion;
     }

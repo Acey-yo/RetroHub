@@ -144,8 +144,9 @@ Trigger-Schwelle, Vibrationsstärke und Tastenbelegung je Controller sowie *Cont
 | Start, Home | Menü ☰ | Menü (Favorit, laufendes Spiel beenden, Stream-Einstellungen …) |
 
 **Im Spiel: PS- bzw. Home-Taste kurz drücken** öffnet das RetroHub-Menü über dem Bild, das Spiel
-pausiert: Weiterspielen, Spielstand speichern, letzten Spielstand laden, RetroArch-Menü, Spiel
-beenden – daneben alle Controller mit Akku. B oder nochmal PS schließt es.
+pausiert: Weiterspielen, Spielstand speichern, Spielstand laden (die letzten drei mit Vorschaubild),
+RetroArch-Menü, Spiel beenden – daneben alle Controller mit Akku. B oder nochmal PS schließt es.
+Fällt ein Akku unter 15 %, blendet die App oben rechts kurz einen Hinweis ein.
 
 **Hotkeys im Spiel** (Select gedrückt halten, umstellbar auf Home):
 
@@ -170,6 +171,9 @@ Stream bleibt, schaltet *Nach Spielende zurück zur Spieleauswahl im Stream* ein
 - **Controller:** Kopplungsfenster, alle Controller mit Akku, Profil je Controller (Name, Spieler,
   Totzone, Empfindlichkeit, Trigger-Schwelle, Vibration, Tastenbelegung), entfernen, ESP32-Empfänger
   mit Funk-Laufzeit und Firmware-Update übers Netz.
+- **Smart Home:** Home Assistant über MQTT (Status, Spiel, „Spielt“, Akku und „Verbunden“ je
+  Controller, Tasten *Spiel beenden*, *Controller koppeln*, *Fernseher einschalten*) und Fire TV
+  wecken: Controller einschalten → Fire TV und Fernseher gehen an, die RetroHub-App startet.
 - **Stream & Moonlight:** Geräte koppeln/entkoppeln, automatisches Koppeln der App, Auflösung, FPS, Encoder, HEVC, Bitrate.
 - **Emulation:** Bildfilter (Röhren-TV, LCD), Seitenverhältnis, Run-Ahead, Spielstände, Hotkeys.
 - **System:** Ordner, Protokolle.

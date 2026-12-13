@@ -76,23 +76,50 @@ class Overlay:
 
     def snapshot(self) -> dict:
         game = self.session.snapshot().get("game") if self.open else None
-        return {"open": self.open, "game": game, "has_state": self.has_state() if self.open else False}
+        states = self.states() if self.open else []
+        return {"open": self.open, "game": game, "has_state": bool(states), "states": states}
 
-    def has_state(self) -> bool:
-        """Gibt es einen Spielstand, den „Laden“ holen kann? (nicht den automatischen)"""
+    def _state_files(self) -> list[tuple[int, Path]]:
+        """Spielstände des laufenden Spiels: (Slot, Datei), neueste zuerst – ohne den automatischen."""
         game = self.session.game
         if not game:
-            return False
+            return []
+        out = []
         try:
             states = Path(self.settings.get("paths", "saves")) / "states"
             stem = Path(game["path"]).stem
             for f in states.glob(f"**/{glob_escape(stem)}.state*"):
                 suffix = f.name[len(stem) + len(".state"):]
                 if suffix == "" or suffix.isdigit():
-                    return True
+                    out.append((int(suffix or 0), f))
+            out.sort(key=lambda x: x[1].stat().st_mtime, reverse=True)
         except (OSError, KeyError, TypeError, ValueError):
-            pass
-        return False
+            return []
+        return out
+
+    def states(self, limit: int = 3) -> list[dict]:
+        """Die letzten Spielstände mit Zeit und ob es ein Vorschaubild gibt."""
+        out = []
+        for slot, f in self._state_files()[:limit]:
+            try:
+                mtime = int(f.stat().st_mtime)
+            except OSError:
+                continue
+            thumb = f.with_name(f.name + ".png")
+            out.append({"slot": slot, "time": mtime, "thumb": thumb.is_file(),
+                        "v": int(thumb.stat().st_mtime) if thumb.is_file() else 0})
+        return out
+
+    def thumb_path(self, slot: int) -> Path | None:
+        for s, f in self._state_files():
+            if s == slot:
+                p = f.with_name(f.name + ".png")
+                return p if p.is_file() else None
+        return None
+
+    def has_state(self) -> bool:
+        """Gibt es einen Spielstand, den „Laden“ holen kann? (nicht den automatischen)"""
+        return bool(self._state_files())
 
     async def home_tap(self, pad: int | None = None) -> None:
         if self.session.state != "playing":
@@ -148,7 +175,7 @@ class Overlay:
             self.events.publish({"type": "overlay", "open": False})
             return self.snapshot()
 
-    async def action(self, name: str) -> dict:
+    async def action(self, name: str, slot: int | None = None) -> dict:
         """Aktion aus dem Menü. Rückgabe: {"ok", "message"?, "open"}"""
         if name == "shown":
             self.ack()
@@ -159,10 +186,14 @@ class Overlay:
             return {"ok": False, "message": "Das Menü ist nicht mehr offen.", **self.snapshot()}
         if name == "save":
             await self.ra.send("SAVE_STATE")
+            await asyncio.sleep(0.8)  # RetroArch schreibt Datei und Vorschaubild
             self.events.publish({"type": "overlay_msg", "text": "Spielstand gespeichert"})
             return {"ok": True, "message": "Spielstand gespeichert", **self.snapshot(), "has_state": True}
         if name == "load":
-            await self.ra.send("LOAD_STATE")
+            if slot is None:
+                await self.ra.send("LOAD_STATE")
+            else:
+                await self.ra.send(f"LOAD_STATE_SLOT {int(slot)}")
             await self.close()
             return {"ok": True, "message": "Spielstand geladen", **self.snapshot()}
         if name == "menu":
