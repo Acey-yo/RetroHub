@@ -1072,6 +1072,15 @@ async def download(name: str):
     return FileResponse(p, media_type=media, filename=name)
 
 
+@app.api_route("/app.apk", methods=["GET", "HEAD"])
+async def app_apk():
+    """Kürzeste sichere Adresse für Downloader: <ip>/app.apk – endet auf .apk, liefert die Datei direkt."""
+    p = DOWNLOAD_DIR / "retrohub-tv.apk"
+    if not p.is_file():
+        raise HTTPException(404, "Datei nicht vorhanden – im Container retrohub-update ausführen")
+    return FileResponse(p, media_type="application/vnd.android.package-archive", filename="retrohub-tv.apk")
+
+
 @app.api_route("/app", methods=["GET", "HEAD"])
 async def app_download():
     """Kurze Adresse für die Downloader-App auf dem Fire TV: <ip>:8787/app"""

@@ -256,7 +256,7 @@ sleep 2
 as_user systemctl --user restart retrohub-sunshine.service retrohub.service
 
 # ---------------------------------------------------------------- Kurze Adresse und Passwort
-# Port 80 darf RetroHub selbst öffnen (leitet auf 8787 um): Fire-TV-App unter <ip>/app
+# Port 80 darf RetroHub selbst öffnen (leitet auf 8787 um): Fire-TV-App unter <ip>/app.apk
 echo "net.ipv4.ip_unprivileged_port_start=80" > /etc/sysctl.d/90-retrohub.conf
 SHORT_OK=1
 sysctl -q -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null 2>&1 || SHORT_OK=0
@@ -272,7 +272,7 @@ ln -sf /usr/local/bin/retrohub-passwd /usr/bin/retrohub-passwd
 
 # ---------------------------------------------------------------- Fertig
 IP=$(hostname -I | awk '{print $1}')
-if [ "$SHORT_OK" = 1 ]; then APP_URL="$IP/app"; else APP_URL="$IP:8787/app"; fi
+if [ "$SHORT_OK" = 1 ]; then APP_URL="$IP/app.apk"; else APP_URL="$IP:8787/app.apk"; fi
 cat <<EOF
 
 $(printf '\033[1;32m')RetroHub ist installiert.$(printf '\033[0m')

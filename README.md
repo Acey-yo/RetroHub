@@ -98,7 +98,7 @@ PS1) läuft auch ohne.
 
 Auf dem Fire TV die App **Downloader** installieren (Amazon Appstore), in den Entwickleroptionen
 „Apps unbekannter Herkunft“ für Downloader erlauben und als Adresse
-**`<container-ip>/app`** eingeben (z. B. `192.168.178.40/app`; klappt das nicht, `<container-ip>:8787/app`). Eine ältere RetroHub-App vorher
+**`<container-ip>/app.apk`** eingeben (z. B. `192.168.178.40/app.apk`; klappt das nicht, `<container-ip>:8787/app.apk`). Eine ältere RetroHub-App vorher
 deinstallieren (*Einstellungen → Anwendungen → Installierte Anwendungen verwalten*).
 
 Beim ersten Start sucht die App den Server im Heimnetz und koppelt sich selbst mit Sunshine – keine

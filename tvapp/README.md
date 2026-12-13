@@ -33,7 +33,7 @@ Eine App für alles: Spieleauswahl mit großen Covern und eingebautes Moonlight 
 2. App **Downloader** aus dem Amazon Appstore, in den Entwickleroptionen „Apps unbekannter Herkunft“
    für Downloader erlauben (Entwickleroptionen erscheinen nach 7× Tippen auf
    *Mein Fire TV → Info → Name des Geräts*).
-3. In Downloader **`<container-ip>/app`** eingeben (oder `<container-ip>:8787/app`).
+3. In Downloader **`<container-ip>/app.apk`** eingeben (oder `<container-ip>:8787/app.apk`).
    Direkt von GitHub: `https://github.com/Acey-yo/RetroHub/releases/latest/download/retrohub-tv.apk`
 
 Das separate Moonlight aus dem Appstore wird nicht mehr gebraucht und kann weg.

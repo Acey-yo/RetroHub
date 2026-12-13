@@ -480,7 +480,7 @@
     return `vor ${Math.round(s / 86400)} Tagen`;
   }
   /** Kurze Adresse für die Downloader-App am Fire TV */
-  const appAddress = () => `${location.hostname}${S.info?.short_port ? "" : `:${location.port || "80"}`}/app`;
+  const appAddress = () => `${location.hostname}${S.info?.short_port ? "" : `:${location.port || "80"}`}/app.apk`;
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
   // Kopplungsfenster: Restzeit lokal herunterzählen
