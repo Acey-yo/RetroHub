@@ -114,8 +114,17 @@ Weitere Ereignisse an die Clients: `{"type":"battery_low","name","battery","pad"
 Discovery unter `homeassistant/…`, Zustand unter `retrohub/state` (`status`, `playing`, `game`,
 `system`, `game_id`), je Controller `retrohub/controller/<adresse ohne :>` (`battery`,
 `connected`, `player`), Verfügbarkeit `retrohub/status` (online/offline, letzter Wille).
+Alle Entitäten gehören zum einen Gerät „RetroHub“, auch die der Controller („<Name> Akku“,
+„<Name> verbunden“, „<Name> Spieler“; Discovery unter `homeassistant/<typ>/retrohub/<adresse>_<wert>`).
+Bis 0.5.0 war jeder Controller ein eigenes Gerät – diese alten Einträge löscht RetroHub selbst.
 Befehle: `retrohub/command/stop`, `…/pairing`, `…/wake`. Startet Home Assistant neu
 (`homeassistant/status` = online), sendet RetroHub alles erneut.
+
+## Weboberfläche: Anmeldung
+
+Passwort statt Token: `GET /api/auth` (Zustand), `POST /api/auth/setup` (erstes Passwort; gab es ein
+Token, muss es einmal mit), `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/password`.
+Sitzung als Cookie `retrohub_session` (HttpOnly, 30 Tage). Passwort vergessen: `retrohub-passwd`.
 
 ## Fire TV wecken
 

@@ -14,7 +14,7 @@
     const headers = { ...(opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...(token ? { "X-RetroHub-Token": token } : {}) };
     const res = await fetch(path, { ...opts, headers });
     if (res.status === 401) {
-      await askToken();
+      await ensureAuth(true);
       return api(path, opts);
     }
     if (!res.ok) {
@@ -26,17 +26,65 @@
   }
   const post = (p, body) => api(p, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
-  function askToken() {
+  // ------------------------------------------------------------ Anmeldung (Passwort)
+  let authWaiting = null;
+  async function ensureAuth(force = false) {
+    if (authWaiting) return authWaiting;
+    const st = await (await fetch("/api/auth")).json();
+    document.getElementById("logout").hidden = !st.password_set;
+    if (st.password_set && st.logged_in) return;
+    if (!force && !st.password_set && !st.needs_token && !st.open) return;
+    authWaiting = showAuth(st.password_set ? "login" : "setup", st).finally(() => { authWaiting = null; });
+    return authWaiting;
+  }
+
+  function showAuth(mode, st) {
     return new Promise((resolve) => {
-      const dlg = document.getElementById("tokenDialog");
-      const input = document.getElementById("tokenInput");
-      input.value = "";
-      dlg.showModal();
-      dlg.addEventListener("close", () => {
-        token = input.value.trim();
-        localStorage.setItem("retrohub-token", token);
+      const dlg = document.getElementById("authDialog");
+      const form = document.getElementById("authForm");
+      const pw = document.getElementById("authPw"), pw2 = document.getElementById("authPw2"), tok = document.getElementById("authToken");
+      const err = document.getElementById("authError");
+      const setup = mode === "setup";
+      document.getElementById("authTitle").textContent = setup ? "Passwort festlegen" : "Anmelden";
+      document.getElementById("authText").textContent = setup
+        ? "Lege ein Passwort für die RetroHub-Einstellungen fest (mindestens 6 Zeichen). Es ersetzt das bisherige Token."
+        : "Die Einstellungen sind mit einem Passwort geschützt.";
+      document.getElementById("authPwLabel").textContent = setup ? "Neues Passwort" : "Passwort";
+      document.getElementById("authSubmit").textContent = setup ? "Festlegen und anmelden" : "Anmelden";
+      document.getElementById("authPw2Field").hidden = !setup;
+      pw.autocomplete = setup ? "new-password" : "current-password";
+      // Das alte Token kennt der Browser meist noch – dann muss es niemand abtippen
+      const stored = localStorage.getItem("retrohub-token") || "";
+      document.getElementById("authTokenField").hidden = !(setup && st.needs_token && !stored);
+      tok.value = "";
+      pw.value = pw2.value = "";
+      err.hidden = true;
+      dlg.oncancel = (e) => e.preventDefault();
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        err.hidden = true;
+        if (setup && pw.value !== pw2.value) { err.textContent = "Die beiden Passwörter stimmen nicht überein."; err.hidden = false; return; }
+        const body = setup ? { password: pw.value, token: tok.value.trim() || stored } : { password: pw.value };
+        const res = await fetch(setup ? "/api/auth/setup" : "/api/auth/login",
+          { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!res.ok) {
+          let msg = `Fehler ${res.status}`;
+          try { msg = (await res.json()).detail || msg; } catch (_) { /* egal */ }
+          if (setup && res.status === 403) document.getElementById("authTokenField").hidden = false;
+          err.textContent = msg;
+          err.hidden = false;
+          pw.focus();
+          return;
+        }
+        localStorage.removeItem("retrohub-token");
+        token = "";
+        document.getElementById("logout").hidden = false;
+        dlg.close();
+        if (setup) toast("Passwort festgelegt.");
         resolve();
-      }, { once: true });
+      };
+      dlg.showModal();
+      (document.getElementById("authTokenField").hidden ? pw : tok).focus();
     });
   }
 
@@ -431,6 +479,8 @@
     if (s < 172800) return `vor ${Math.round(s / 3600)} Stunden`;
     return `vor ${Math.round(s / 86400)} Tagen`;
   }
+  /** Kurze Adresse für die Downloader-App am Fire TV */
+  const appAddress = () => `${location.hostname}${S.info?.short_port ? "" : `:${location.port || "80"}`}/app`;
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
   // Kopplungsfenster: Restzeit lokal herunterzählen
@@ -637,7 +687,7 @@
   // ------------------------------------------------------------ Stream & Moonlight
   async function viewStream() {
     main.innerHTML = `<section class="section"><h2>Fernseher koppeln</h2>
-        <p class="lead">Die RetroHub-App für Fire TV (Moonlight ist eingebaut) koppelt sich im Heimnetz von selbst – du bekommst sie über die Downloader-App mit der Adresse <code>${esc(location.hostname)}:${esc(location.port || "80")}/download/retrohub-tv.apk</code>. Für andere Geräte mit Moonlight: dort den Server „${esc(S.settings.general.moonlight_pc_name)}“ wählen und die angezeigte PIN hier eingeben.</p>
+        <p class="lead">Die RetroHub-App für Fire TV (Moonlight ist eingebaut) koppelt sich im Heimnetz von selbst – du bekommst sie über die Downloader-App mit der Adresse <code>${esc(appAddress())}</code>. Für andere Geräte mit Moonlight: dort den Server „${esc(S.settings.general.moonlight_pc_name)}“ wählen und die angezeigte PIN hier eingeben.</p>
         <form class="panel form" id="pairForm">
           <div class="grid2">
             <label class="field"><span>PIN</span><input class="pin" id="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required></label>
@@ -730,7 +780,7 @@
         <p class="lead">RetroHub meldet sich bei Home Assistant und kann den Fernseher einschalten, sobald jemand einen Controller anmacht.</p>
         <div class="panel" id="intStatus">${integrationStatus(st)}</div>
       </section>
-      ${formSection("Home Assistant (MQTT)", `Über MQTT-Discovery erscheint RetroHub in Home Assistant als Gerät mit <b>Status</b>, <b>Spiel</b>, <b>Spielt</b> und den Tasten <b>Spiel beenden</b>, <b>Controller koppeln</b> und <b>Fernseher einschalten</b>. Jeder Controller wird ein eigenes Gerät mit <b>Akku</b>, <b>Verbunden</b> und <b>Spieler</b>. Den Broker hast du schon, wenn du Zigbee2MQTT nutzt.`,
+      ${formSection("Home Assistant (MQTT)", `Über MQTT-Discovery erscheint RetroHub in Home Assistant als Gerät mit <b>Status</b>, <b>Spiel</b>, <b>Spielt</b> und den Tasten <b>Spiel beenden</b>, <b>Controller koppeln</b> und <b>Fernseher einschalten</b>. Dazu kommen für jeden Controller <b>Akku</b>, <b>verbunden</b> und <b>Spieler</b> – alles gesammelt am Gerät RetroHub. Den Broker hast du schon, wenn du Zigbee2MQTT nutzt.`,
         `${F.check("homeassistant.enabled", "Mit Home Assistant verbinden")}
          <div class="grid2">${F.text("homeassistant.host", "MQTT-Broker", "IP oder Name, z. B. die von Home Assistant.")}
          ${F.number("homeassistant.port", "Port", "", 'min="1" max="65535"')}</div>
@@ -753,7 +803,7 @@ actions:
 alias: Controller-Akku fast leer
 triggers:
   - trigger: numeric_state
-    entity_id: sensor.dualsense_akku
+    entity_id: sensor.retrohub_dualsense_akku
     below: 20
 actions:
   - action: notify.notify
@@ -794,12 +844,27 @@ actions:
         <div class="panel" style="margin-top:.8rem"><pre class="logs" id="logs">–</pre></div>
       </section>
       <section class="section"><h2>Downloads</h2>
-        <p class="lead">Fire-TV-App: in der Downloader-App auf dem Fire TV <code>${esc(location.hostname)}:${esc(location.port || "80")}/download/retrohub-tv.apk</code> eingeben.</p>
+        <p class="lead">Fire-TV-App: in der Downloader-App auf dem Fire TV <code>${esc(appAddress())}</code> eingeben.</p>
         <div class="panel" id="dl"><div class="empty-note">Lade …</div></div>
       </section>
+      <section class="section"><h2>Passwort</h2>
+        <p class="lead">Schützt diese Einstellungen. Vergessen? Im Container <code>retrohub-passwd</code> ausführen (auf dem Proxmox-Host: <code>pct exec &lt;ID&gt; -- retrohub-passwd</code>).</p>
+        <form class="panel form" id="pwForm" novalidate>
+          <div class="grid2"><label class="field"><span>Bisheriges Passwort</span><input type="password" id="pwOld" autocomplete="current-password"></label><div></div></div>
+          <div class="grid2"><label class="field"><span>Neues Passwort</span><input type="password" id="pwNew" autocomplete="new-password" minlength="6"></label>
+          <label class="field"><span>Neues Passwort wiederholen</span><input type="password" id="pwNew2" autocomplete="new-password"></label></div>
+          <div class="actions"><button class="btn primary" type="submit">Passwort ändern</button></div>
+        </form></section>
       <section class="section"><h2>Aktualisieren</h2>
         <p class="lead">Im Container <code>retrohub-update</code> ausführen, oder auf dem Proxmox-Host <code>pct exec &lt;ID&gt; -- retrohub-update</code>. Das holt den neuesten Stand von GitHub und lädt App und Firmware neu.</p></section>
       <section class="section"><h2>Über</h2><p class="lead">RetroHub ${esc(S.info?.version || "")} auf ${esc(S.info?.hostname || "")}.</p></section>`;
+    document.getElementById("pwForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const nw = document.getElementById("pwNew").value;
+      if (nw !== document.getElementById("pwNew2").value) { toast("Die neuen Passwörter stimmen nicht überein.", true); return; }
+      const r = await run(e.submitter, () => post("/api/auth/password", { current: document.getElementById("pwOld").value, new: nw }), "Passwort geändert. Andere Browser sind abgemeldet.");
+      if (r) e.target.reset();
+    };
     api("/api/downloads").then((d) => {
       const box = document.getElementById("dl");
       if (!box) return;
@@ -842,8 +907,14 @@ actions:
     ws.onclose = () => setTimeout(connectWs, 3000);
   }
 
+  document.getElementById("logout").onclick = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    location.reload();
+  };
+
   (async () => {
     try {
+      await ensureAuth();
       [S.info, S.settings] = await Promise.all([api("/api/info"), api("/api/settings")]);
       S.session = S.info.session;
       renderLive();

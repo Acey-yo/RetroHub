@@ -122,13 +122,13 @@ fi
 install -d -m 750 -o root -g "$USER_NAME" /etc/retrohub
 if [ ! -f "$ENV_FILE" ]; then
   SUN_PW=$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)
-  ADMIN_TOKEN=$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 16)
   cat > "$ENV_FILE" <<EOF
 # RetroHub – wird vom Installer erzeugt
 SUNSHINE_USER=admin
 SUNSHINE_PASSWORD=$SUN_PW
-# Schützt die Einstellungen (/admin). Leer lassen = ohne Schutz.
-RETROHUB_ADMIN_TOKEN=$ADMIN_TOKEN
+# Früher: Token für die Einstellungen. Jetzt gibt es ein Passwort (beim ersten Öffnen festlegen,
+# vergessen: retrohub-passwd). Ein hier eingetragenes Token wird nur noch dafür einmal gebraucht.
+RETROHUB_ADMIN_TOKEN=
 # Anzahl virtueller Gamepads und UDP-Port für die ESP32-Empfänger
 RETROHUB_PADS=4
 RETROHUB_UDP_PORT=48200
@@ -255,16 +255,32 @@ as_user systemctl --user restart retrohub-sway.service
 sleep 2
 as_user systemctl --user restart retrohub-sunshine.service retrohub.service
 
+# ---------------------------------------------------------------- Kurze Adresse und Passwort
+# Port 80 darf RetroHub selbst öffnen (leitet auf 8787 um): Fire-TV-App unter <ip>/app
+echo "net.ipv4.ip_unprivileged_port_start=80" > /etc/sysctl.d/90-retrohub.conf
+SHORT_OK=1
+sysctl -q -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null 2>&1 || SHORT_OK=0
+
+# Passwort der Weboberfläche vergessen? -> retrohub-passwd (oder retrohub-passwd --clear)
+cat > /usr/local/bin/retrohub-passwd <<PWD
+#!/bin/sh
+# Passwort für die RetroHub-Einstellungen setzen oder mit --clear löschen
+cd $APP/server && exec runuser -u $USER_NAME -- env RETROHUB_DATA=$DATA $APP/venv/bin/python -m retrohub.auth "\$@"
+PWD
+chmod 755 /usr/local/bin/retrohub-passwd
+ln -sf /usr/local/bin/retrohub-passwd /usr/bin/retrohub-passwd
+
 # ---------------------------------------------------------------- Fertig
 IP=$(hostname -I | awk '{print $1}')
+if [ "$SHORT_OK" = 1 ]; then APP_URL="$IP/app"; else APP_URL="$IP:8787/app"; fi
 cat <<EOF
 
 $(printf '\033[1;32m')RetroHub ist installiert.$(printf '\033[0m')
 
   Einstellungen:   http://$IP:8787/admin/
-  Admin-Token:     ${RETROHUB_ADMIN_TOKEN:-(kein Schutz)}
+  Passwort:        beim ersten Öffnen festlegen (vergessen: retrohub-passwd)
   Couch-Ansicht:   http://$IP:8787/couch/
-  Fire-TV-App:     in der Downloader-App  $IP:8787/download/retrohub-tv.apk  eingeben
+  Fire-TV-App:     in der Downloader-App  $APP_URL  eingeben
   ESP32 flashen:   https://${RETROHUB_REPO%%/*}.github.io/${RETROHUB_REPO#*/}/  (Chrome/Edge am PC)
   Sunshine-Web-UI: https://$IP:47990  (Benutzer admin / Passwort in $ENV_FILE)
 
@@ -273,7 +289,7 @@ $(printf '\033[1;32m')RetroHub ist installiert.$(printf '\033[0m')
 
 Nächste Schritte:
   1. ROMs in den Netzwerkordner kopieren, dann „Bibliothek > Jetzt scannen“.
-  2. RetroHub-App auf dem Fire TV: Downloader-App, Adresse $IP:8787/download/retrohub-tv.apk
+  2. RetroHub-App auf dem Fire TV: Downloader-App, Adresse $APP_URL
      (Moonlight ist eingebaut, die App koppelt sich selbst).
   Später aktualisieren:  retrohub-update
 EOF

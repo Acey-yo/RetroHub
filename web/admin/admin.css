@@ -266,3 +266,10 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 /* ---------- Smart Home ---------- */
 pre.code { margin: 0; padding: 1rem 1.2rem; overflow-x: auto; font: .85rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #fafafc; border-radius: 8px; }
 details summary { cursor: pointer; color: var(--ink-2); margin: .4rem 0; }
+
+/* ---------- Anmeldung ---------- */
+.logout { margin-left: 1rem; background: transparent; border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 999px; padding: .3rem .9rem; font: inherit; font-size: .85rem; cursor: pointer; }
+.logout:hover, .logout:focus-visible { background: rgba(255,255,255,.12); }
+.auth-error { color: var(--bad); margin: .2rem 0 0; font-size: .92rem; }
+
+[hidden] { display: none !important; }

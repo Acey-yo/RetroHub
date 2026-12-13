@@ -60,8 +60,9 @@ dem Host ab (Enter übernimmt den Vorschlag). Dann lädt es `uinput`, legt udev-
 (GPU, virtuelle Gamepads), erstellt einen **privilegierten** Debian-13-Container mit durchgereichter
 Grafik und `/dev/input`, klont dieses Repository hinein und startet `server/install.sh`. Der
 Installer richtet Sway, PipeWire, Sunshine, RetroArch, Chromium, die Cores (vom libretro-Buildbot),
-die Fire-TV-App zum Herunterladen und alle Dienste ein. Am Ende stehen Adresse, **Admin-Token** und
-Root-Passwort in der Ausgabe; Token und Sunshine-Passwort liegen auch in `/etc/retrohub/retrohub.env`.
+die Fire-TV-App zum Herunterladen und alle Dienste ein. Am Ende stehen Adresse und Root-Passwort in
+der Ausgabe; das Sunshine-Passwort liegt in `/etc/retrohub/retrohub.env`. Beim ersten Öffnen der
+Einstellungen legst du ein **Passwort** fest (vergessen: `pct exec <ID> -- retrohub-passwd`).
 
 Ohne ROM-Ordner liegen die ROMs im Container unter `/srv/retrohub/roms/<konsole>/`. Ein Ordner auf
 dem Host (z. B. eine NAS-Freigabe unter `/mnt/pve/…`) wird nach `/srv/retrohub/roms` eingebunden.
@@ -97,7 +98,7 @@ PS1) läuft auch ohne.
 
 Auf dem Fire TV die App **Downloader** installieren (Amazon Appstore), in den Entwickleroptionen
 „Apps unbekannter Herkunft“ für Downloader erlauben und als Adresse
-**`<container-ip>:8787/download/retrohub-tv.apk`** eingeben. Eine ältere RetroHub-App vorher
+**`<container-ip>/app`** eingeben (z. B. `192.168.178.40/app`; klappt das nicht, `<container-ip>:8787/app`). Eine ältere RetroHub-App vorher
 deinstallieren (*Einstellungen → Anwendungen → Installierte Anwendungen verwalten*).
 
 Beim ersten Start sucht die App den Server im Heimnetz und koppelt sich selbst mit Sunshine – keine
@@ -180,7 +181,8 @@ Stream bleibt, schaltet *Nach Spielende zurück zur Spieleauswahl im Stream* ein
 
 ## Sicherheit
 
-- Die Einstellungen sind per Admin-Token geschützt. Die Couch-API (Spiele anzeigen und starten)
+- Die Einstellungen sind per Passwort geschützt (scrypt-Hash, Sitzung 30 Tage, Bremse nach fünf
+  Fehlversuchen). Die Couch-API (Spiele anzeigen und starten)
   ist im LAN offen, damit die TV-App ohne Anmeldung läuft. Für Zugriff von außen RetroHub hinter
   Traefik mit Pocket-ID-Forward-Auth legen – nur `/admin` schützen, `/couch`, `/api`, `/ws` und
   `/shared` müssen für die TV-App erreichbar bleiben.

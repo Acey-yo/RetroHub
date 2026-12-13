@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__, retroarch
+from .auth import COOKIE, SESSION_DAYS, Auth
 from .config import DATA_DIR, WEB_DIR, Settings
 from .controllers import ControllerRegistry, PairingWindow, norm_addr, registry_path
 from .covers import Covers
@@ -63,6 +64,7 @@ _battery_warned: set[str] = set()
 _connected_before: set[str] | None = None
 BATTERY_WARN, BATTERY_REARM = 15, 25
 ADMIN_TOKEN = os.environ.get("RETROHUB_ADMIN_TOKEN", "")
+auth = Auth()
 REPO = os.environ.get("RETROHUB_REPO", "Acey-yo/RetroHub")
 DOWNLOAD_DIR = DATA_DIR / "download"
 DOWNLOADS = {
@@ -110,9 +112,16 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 
 
 # ---------------------------------------------------------------- Hilfen
-def require_admin(x_retrohub_token: str | None = Header(default=None), token: str | None = Query(default=None)):
-    if ADMIN_TOKEN and (x_retrohub_token or token) != ADMIN_TOKEN:
-        raise HTTPException(401, "Admin-Token fehlt oder ist falsch")
+def require_admin(request: Request, x_retrohub_token: str | None = Header(default=None),
+                  token: str | None = Query(default=None)):
+    """Angemeldet (Sitzungs-Cookie) – oder noch kein Passwort gesetzt: dann wie früher das Token,
+    und ganz ohne Token und Passwort ist die Oberfläche offen, bis ein Passwort festgelegt ist."""
+    if auth.valid(request.cookies.get(COOKIE)):
+        return
+    if not auth.has_password():
+        if not ADMIN_TOKEN or (x_retrohub_token or token) == ADMIN_TOKEN:
+            return
+    raise HTTPException(401, "Bitte anmelden")
 
 
 def _game_or_404(gid: str) -> dict:
@@ -204,6 +213,44 @@ def _on_controller_status(status: dict) -> dict:
     return {"list": items, "pairing": pairing.snapshot()}
 
 
+_short_port: asyncio.AbstractServer | None = None
+
+
+async def _start_short_port() -> None:
+    """Port 80 leitet auf RetroHub um: Am Fire TV reicht dann „<ip>/app“ statt „<ip>:8787/app“.
+    Braucht im Container net.ipv4.ip_unprivileged_port_start=80 (setzt der Installer)."""
+    global _short_port
+    port = int(os.environ.get("RETROHUB_SHORT_PORT", "80") or 0)
+    target = int(os.environ.get("RETROHUB_HTTP_PORT", "8787"))
+    if not port or port == target:
+        return
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+            lines = head.decode("latin-1").split("\r\n")
+            parts = lines[0].split(" ")
+            path = parts[1] if len(parts) > 1 and parts[1].startswith("/") else "/"
+            host = next((ln.split(":", 1)[1].strip() for ln in lines[1:] if ln.lower().startswith("host:")), "")
+            host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+            if not host:
+                host = writer.get_extra_info("sockname")[0]
+            loc = f"http://{host}:{target}{path}"
+            writer.write((f"HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\n"
+                          "Connection: close\r\n\r\n").encode("latin-1"))
+            await writer.drain()
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionError, OSError):
+            pass
+        finally:
+            writer.close()
+
+    try:
+        _short_port = await asyncio.start_server(handle, "0.0.0.0", port)
+        log.info("Kurze Adresse aktiv: Port %d leitet auf %d um", port, target)
+    except OSError as exc:
+        log.info("Port %d nicht verfügbar (%s) – App-Adresse bleibt <ip>:%d/app", port, exc, target)
+
+
 async def _on_home_tap(msg: dict) -> None:
     await overlay.home_tap(msg.get("pad"))
 
@@ -220,6 +267,7 @@ async def lifespan(app: FastAPI):
     await inputlink.configure(settings.section("input"), False)
     await apply_output(settings, DATA_DIR)
     follower = asyncio.create_task(_session_follower())
+    await _start_short_port()
     # Beim Start neu einlesen (schnell): neue Titelregeln greifen sofort, fehlende Cover kommen nach
     if library.count() == 0:
         await asyncio.to_thread(library.scan)
@@ -229,6 +277,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_refresh_library())
     yield
     follower.cancel()
+    if _short_port:
+        _short_port.close()
     ha.stop()
     await inputlink.stop()
     if session.stream_active:
@@ -304,7 +354,8 @@ async def info():
     return {
         "name": g["server_name"], "version": __version__,
         "moonlight": {"pc_name": g["moonlight_pc_name"], "app_name": g["moonlight_app_name"]},
-        "admin_protected": bool(ADMIN_TOKEN), "hostname": socket.gethostname(),
+        "admin_protected": bool(ADMIN_TOKEN) or auth.has_password(), "hostname": socket.gethostname(),
+        "short_port": _short_port is not None,
         "sunshine_port": 47989, "auto_pair": bool(settings.get("stream", "auto_pair")),
         "session": session.snapshot(),
     }
@@ -811,6 +862,84 @@ async def tv_controller_remove(addr: str, request: Request):
 async def tv_controller_rumble(addr: str, body: ControllerRumbleBody, request: Request):
     _home_only(request)
     return await _controller_rumble(addr, body)
+
+
+# ---------------------------------------------------------------- Anmeldung
+class LoginBody(BaseModel):
+    password: str
+
+
+class SetupBody(BaseModel):
+    password: str
+    token: str | None = None
+
+
+class PasswordBody(BaseModel):
+    current: str
+    new: str
+
+
+def _login_response(data: dict) -> JSONResponse:
+    res = JSONResponse(data)
+    res.set_cookie(COOKIE, auth.new_session(), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", path="/")
+    return res
+
+
+@app.get("/api/auth")
+async def auth_status(request: Request):
+    has = auth.has_password()
+    return {"password_set": has, "logged_in": auth.valid(request.cookies.get(COOKIE)),
+            "needs_token": not has and bool(ADMIN_TOKEN), "open": not has and not ADMIN_TOKEN}
+
+
+@app.post("/api/auth/login")
+async def auth_login(body: LoginBody, request: Request):
+    ip = request.client.host if request.client else "?"
+    if auth.blocked(ip):
+        raise HTTPException(429, "Zu viele Versuche – eine Minute warten.")
+    if not auth.has_password():
+        raise HTTPException(409, "Noch kein Passwort festgelegt.")
+    if not await asyncio.to_thread(auth.verify, body.password):
+        auth.failed(ip)
+        await asyncio.sleep(0.6)
+        raise HTTPException(403, "Passwort falsch.")
+    auth.succeeded(ip)
+    return _login_response({"ok": True})
+
+
+@app.post("/api/auth/setup")
+async def auth_setup(body: SetupBody):
+    """Erstes Passwort festlegen. Gab es bisher ein Admin-Token, muss es einmal mitkommen."""
+    if auth.has_password():
+        raise HTTPException(409, "Es ist schon ein Passwort festgelegt.")
+    if ADMIN_TOKEN and (body.token or "").strip() != ADMIN_TOKEN:
+        raise HTTPException(403, "Das Admin-Token stimmt nicht.")
+    try:
+        await asyncio.to_thread(auth.set_password, body.password)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    log.info("Passwort für die Weboberfläche festgelegt")
+    return _login_response({"ok": True})
+
+
+@app.post("/api/auth/logout")
+async def auth_logout(request: Request):
+    auth.drop(request.cookies.get(COOKIE))
+    res = JSONResponse({"ok": True})
+    res.delete_cookie(COOKIE, path="/")
+    return res
+
+
+@app.post("/api/auth/password", dependencies=admin)
+async def auth_password(body: PasswordBody, request: Request):
+    if auth.has_password() and not await asyncio.to_thread(auth.verify, body.current):
+        await asyncio.sleep(0.6)
+        raise HTTPException(403, "Das bisherige Passwort stimmt nicht.")
+    try:
+        await asyncio.to_thread(auth.set_password, body.new)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return _login_response({"ok": True})
 
 
 @app.get("/api/integrations", dependencies=admin)

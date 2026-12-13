@@ -12,6 +12,7 @@
   <header class="top">
     <a class="brand" href="#overview">RetroHub</a>
     <div class="live" id="live" aria-live="polite"></div>
+    <button class="logout" id="logout" type="button" hidden>Abmelden</button>
   </header>
 
   <nav class="tabs" id="tabs" aria-label="Bereiche">
@@ -26,12 +27,16 @@
 
   <main id="main" class="main"></main>
 
-  <dialog id="tokenDialog" class="dialog">
-    <form method="dialog" id="tokenForm">
-      <h2>Admin-Token</h2>
-      <p>Diese Einstellungen sind geschützt. Das Token steht in der Ausgabe des Installers und in <code>/etc/retrohub/retrohub.env</code>.</p>
-      <label class="field"><span>Token</span><input id="tokenInput" autocomplete="off" required></label>
-      <div class="actions"><button class="btn primary" value="ok">Anmelden</button></div>
+  <dialog id="authDialog" class="dialog">
+    <form id="authForm" novalidate>
+      <h2 id="authTitle">Anmelden</h2>
+      <p id="authText">Die Einstellungen sind mit einem Passwort geschützt.</p>
+      <label class="field" id="authTokenField" hidden><span>Bisheriges Admin-Token</span>
+        <input id="authToken" autocomplete="off"><small>Steht in der Ausgabe des Installers und in <code>/etc/retrohub/retrohub.env</code>. Nur dieses eine Mal nötig.</small></label>
+      <label class="field"><span id="authPwLabel">Passwort</span><input id="authPw" type="password" autocomplete="current-password" required></label>
+      <label class="field" id="authPw2Field" hidden><span>Passwort wiederholen</span><input id="authPw2" type="password" autocomplete="new-password"></label>
+      <p class="auth-error" id="authError" role="alert" hidden></p>
+      <div class="actions"><button class="btn primary" id="authSubmit" type="submit">Anmelden</button></div>
     </form>
   </dialog>
 

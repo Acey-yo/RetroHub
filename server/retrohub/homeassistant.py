@@ -1,8 +1,8 @@
 """Home Assistant über MQTT (Discovery): RetroHub taucht dort von selbst als Gerät auf.
 
 Entitäten: Status, Spiel (mit Konsole als Attribut), „Spielt“, Tasten „Spiel beenden“,
-„Controller koppeln“ und „Fernseher einschalten“ – und je Controller ein eigenes Gerät mit
-Akku, „Verbunden“ und Spieler. Alles mit retain, damit Home Assistant nach einem Neustart
+„Controller koppeln“ und „Fernseher einschalten“ – und je Controller die Werte
+Akku, „verbunden“ und Spieler – alles gesammelt am Gerät „RetroHub“. Alles mit retain, damit Home Assistant nach einem Neustart
 sofort den Stand kennt.
 """
 from __future__ import annotations
@@ -195,22 +195,32 @@ class HomeAssistantLink:
         for addr, c in list(self._controllers.items()):
             self._publish(f"{b}/controller/{_slug(addr)}", self._controller_state(c), force=True)
 
+    # Bis 0.5.0 war jeder Controller ein eigenes Gerät – diese Einträge werden entfernt
+    LEGACY = (("sensor", "battery"), ("binary_sensor", "connected"), ("sensor", "player"))
+    ENTITIES = (("sensor", "battery"), ("binary_sensor", "connected"), ("sensor", "player"))
+
+    def _clear_legacy(self, addr: str) -> None:
+        s, d = _slug(addr), self.discovery
+        for comp, obj in self.LEGACY:
+            self._publish(f"{d}/{comp}/retrohub_{s}/{obj}/config", "")
+
     def _announce_controller(self, addr: str, c: dict) -> None:
+        """Controller-Werte als Entitäten des RetroHub-Geräts – alles an einem Platz."""
         b, d, s = self.base, self.discovery, _slug(addr)
-        dev = {"identifiers": [f"retrohub_{s}"], "name": c.get("name") or "Controller",
-               "model": c.get("model") or "Controller", "manufacturer": "Bluetooth-Controller",
-               "via_device": "retrohub", "connections": [["bluetooth", addr]]}
+        self._clear_legacy(addr)
+        dev = self._device()
+        name = c.get("name") or c.get("model") or "Controller"
         topic = f"{b}/controller/{s}"
         avail = {"availability_topic": f"{b}/status"}
-        self._publish(f"{d}/sensor/retrohub_{s}/battery/config", {
-            "name": "Akku", "unique_id": f"retrohub_{s}_battery", "state_topic": topic,
+        self._publish(f"{d}/sensor/retrohub/{s}_battery/config", {
+            "name": f"{name} Akku", "unique_id": f"retrohub_ctrl_{s}_battery", "state_topic": topic,
             "value_template": "{{ value_json.battery }}", "device_class": "battery",
             "unit_of_measurement": "%", "state_class": "measurement", "device": dev, **avail})
-        self._publish(f"{d}/binary_sensor/retrohub_{s}/connected/config", {
-            "name": "Verbunden", "unique_id": f"retrohub_{s}_connected", "state_topic": topic,
+        self._publish(f"{d}/binary_sensor/retrohub/{s}_connected/config", {
+            "name": f"{name} verbunden", "unique_id": f"retrohub_ctrl_{s}_connected", "state_topic": topic,
             "value_template": "{{ value_json.connected }}", "device_class": "connectivity", "device": dev, **avail})
-        self._publish(f"{d}/sensor/retrohub_{s}/player/config", {
-            "name": "Spieler", "unique_id": f"retrohub_{s}_player", "state_topic": topic,
+        self._publish(f"{d}/sensor/retrohub/{s}_player/config", {
+            "name": f"{name} Spieler", "unique_id": f"retrohub_ctrl_{s}_player", "state_topic": topic,
             "value_template": "{{ value_json.player }}", "icon": "mdi:numeric", "device": dev, **avail})
 
     @staticmethod
@@ -248,6 +258,7 @@ class HomeAssistantLink:
         """Entfernter Controller: Entitäten in Home Assistant löschen (leere retained Nachricht)."""
         self._controllers.pop(addr, None)
         s, d = _slug(addr), self.discovery
-        for comp, obj in (("sensor", "battery"), ("binary_sensor", "connected"), ("sensor", "player")):
-            self._publish(f"{d}/{comp}/retrohub_{s}/{obj}/config", "", force=True)
+        for comp, obj in self.ENTITIES:
+            self._publish(f"{d}/{comp}/retrohub/{s}_{obj}/config", "", force=True)
+        self._clear_legacy(addr)
         self._publish(f"{self.base}/controller/{s}", "", force=True)
