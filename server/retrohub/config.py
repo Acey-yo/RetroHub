@@ -84,6 +84,8 @@ DEFAULTS: dict[str, Any] = {
         "password": "",
         "discovery_prefix": "homeassistant",
         "base_topic": "retrohub",
+        # Ereignis „Akku-Warnung“ ab diesem Füllstand (0 = aus) – auch beim Einschalten
+        "battery_alert": 10,
     },
     # Controller einschalten weckt den Fire TV (per ADB, der Fernseher folgt über HDMI-CEC)
     "wake": {

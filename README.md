@@ -127,7 +127,7 @@ Wie bei Zigbee2MQTT: In der App **Menü → Controller → Neuen Controller kopp
 Weboberfläche unter *Controller*) öffnet ein Kopplungsfenster für 2 Minuten. Jetzt den Controller in
 den Kopplungsmodus bringen – DualSense/DS4: Create bzw. Share halten, dann PS; Xbox: Koppelknopf oben
 halten; Switch Pro: Sync-Knopf. Außerhalb des Fensters verbinden sich nur schon gekoppelte Controller.
-Auf derselben Seite: Akku, Name, fester Spieler, Stick-Totzone, Stick-Empfindlichkeit,
+Auf derselben Seite: Akku (mit Blitz, wenn er am Kabel lädt), Name, fester Spieler, Stick-Totzone, Stick-Empfindlichkeit,
 Trigger-Schwelle, Vibrationsstärke und Tastenbelegung je Controller sowie *Controller entfernen*.
 
 ## Bedienung
@@ -146,8 +146,9 @@ Trigger-Schwelle, Vibrationsstärke und Tastenbelegung je Controller sowie *Cont
 
 **Im Spiel: PS- bzw. Home-Taste kurz drücken** öffnet das RetroHub-Menü über dem Bild, das Spiel
 pausiert: Weiterspielen, Spielstand speichern, Spielstand laden (die letzten drei mit Vorschaubild),
-RetroArch-Menü, Spiel beenden – daneben alle Controller mit Akku. B oder nochmal PS schließt es.
-Fällt ein Akku unter 15 %, blendet die App oben rechts kurz einen Hinweis ein.
+RetroArch-Menü, Spiel beenden – daneben alle Controller mit Akku und ob sie gerade laden. B oder nochmal
+PS schließt es. Fällt ein Akku unter 15 %, blendet die App oben rechts kurz einen Hinweis ein.
+Ob ein Controller lädt, melden PlayStation- und Switch-Controller (ab Empfänger-Firmware 1.5).
 
 **Hotkeys im Spiel** (Select gedrückt halten, umstellbar auf Home):
 
@@ -172,8 +173,9 @@ Stream bleibt, schaltet *Nach Spielende zurück zur Spieleauswahl im Stream* ein
 - **Controller:** Kopplungsfenster, alle Controller mit Akku, Profil je Controller (Name, Spieler,
   Totzone, Empfindlichkeit, Trigger-Schwelle, Vibration, Tastenbelegung), entfernen, ESP32-Empfänger
   mit Funk-Laufzeit und Firmware-Update übers Netz.
-- **Smart Home:** Home Assistant über MQTT (Status, Spiel, „Spielt“, Akku und „Verbunden“ je
-  Controller, Tasten *Spiel beenden*, *Controller koppeln*, *Fernseher einschalten*) und Fire TV
+- **Smart Home:** Home Assistant über MQTT (Status, Spiel, „Spielt“, Akku, „Verbunden“ und „lädt“ je
+  Controller, Ereignis *Akku-Warnung* – auch schon beim Einschalten –, Tasten *Spiel beenden*,
+  *Controller koppeln*, *Fernseher einschalten*) und Fire TV
   wecken: Controller einschalten → Fire TV und Fernseher gehen an, die RetroHub-App startet.
 - **Stream & Moonlight:** Geräte koppeln/entkoppeln, automatisches Koppeln der App, Auflösung, FPS, Encoder, HEVC, Bitrate.
 - **Emulation:** Bildfilter (Röhren-TV, LCD), Seitenverhältnis, Run-Ahead, Spielstände, Hotkeys.

@@ -214,7 +214,7 @@ public class LauncherActivityTest {
                 .put("sensitivity", 1.0).put("trigger", 0.0).put("rumble", 100);
         JSONArray list = new JSONArray()
                 .put(new JSONObject().put("bt_addr", "a0:ab:51:11:22:33").put("name", "DualSense")
-                        .put("model", "DualSense").put("connected", true).put("battery", 80).put("pad", 1)
+                        .put("model", "DualSense").put("connected", true).put("battery", 80).put("charge", "charging").put("pad", 1)
                         .put("receiver", "Wohnzimmer").put("paired", true).put("slot", JSONObject.NULL)
                         .put("profile", profile).put("custom_profile", false))
                 .put(new JSONObject().put("bt_addr", "c4:cb:d1:44:55:66").put("name", "Xbox Wireless Controller")
@@ -442,7 +442,8 @@ public class LauncherActivityTest {
         waitFor(() -> list.findViewWithTag("a0:ab:51:11:22:33") != null, "Controller-Liste geladen");
         View pad = list.findViewWithTag("a0:ab:51:11:22:33");
         TextView sub = pad.findViewWithTag("sub");
-        assertEquals("Spieler 1 · Wohnzimmer", sub.getText().toString());
+        assertEquals("Spieler 1 · lädt · Wohnzimmer", sub.getText().toString());
+        assertTrue(((BatteryView) pad.findViewWithTag("battery")).onCable());
         assertNotNull(list.findViewWithTag("c4:cb:d1:44:55:66"));
         // erster Controller ist rechts zu sehen, OK springt hinein
         assertEquals("a0:ab:51:11:22:33", a.selectedAddr());

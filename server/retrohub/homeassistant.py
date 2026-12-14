@@ -1,9 +1,10 @@
 """Home Assistant über MQTT (Discovery): RetroHub taucht dort von selbst als Gerät auf.
 
 Entitäten: Status, Spiel (mit Konsole als Attribut), „Spielt“, Tasten „Spiel beenden“,
-„Controller koppeln“ und „Fernseher einschalten“ – und je Controller die Werte
-Akku, „verbunden“ und Spieler – alles gesammelt am Gerät „RetroHub“. Alles mit retain, damit Home Assistant nach einem Neustart
-sofort den Stand kennt.
+„Controller koppeln“ und „Fernseher einschalten“, das Ereignis „Akku-Warnung“ – und je Controller
+die Werte Akku, „verbunden“, Spieler und „lädt“ (nur Controller, die das melden) – alles gesammelt
+am Gerät „RetroHub“. Zustände mit retain, damit Home Assistant nach einem Neustart sofort den Stand
+kennt; das Ereignis ohne, sonst käme es nach jedem Neustart noch einmal.
 """
 from __future__ import annotations
 
@@ -185,6 +186,9 @@ class HomeAssistantLink:
             f"{d}/button/retrohub/wake/config": {
                 "name": "Fernseher einschalten", "unique_id": "retrohub_wake", "command_topic": f"{b}/command/wake",
                 "icon": "mdi:television", "device": dev, **avail},
+            f"{d}/event/retrohub/battery_alert/config": {
+                "name": "Akku-Warnung", "unique_id": "retrohub_battery_alert", "state_topic": f"{b}/event/battery",
+                "event_types": ["akku_niedrig"], "icon": "mdi:battery-alert-variant-outline", "device": dev, **avail},
         }
         for topic, cfg in cfgs.items():
             self._publish(topic, cfg, force=True)
@@ -197,7 +201,8 @@ class HomeAssistantLink:
 
     # Bis 0.5.0 war jeder Controller ein eigenes Gerät – diese Einträge werden entfernt
     LEGACY = (("sensor", "battery"), ("binary_sensor", "connected"), ("sensor", "player"))
-    ENTITIES = (("sensor", "battery"), ("binary_sensor", "connected"), ("sensor", "player"))
+    ENTITIES = (("sensor", "battery"), ("binary_sensor", "connected"), ("sensor", "player"),
+                ("binary_sensor", "charging"))
 
     def _clear_legacy(self, addr: str) -> None:
         s, d = _slug(addr), self.discovery
@@ -222,12 +227,28 @@ class HomeAssistantLink:
         self._publish(f"{d}/sensor/retrohub/{s}_player/config", {
             "name": f"{name} Spieler", "unique_id": f"retrohub_ctrl_{s}_player", "state_topic": topic,
             "value_template": "{{ value_json.player }}", "icon": "mdi:numeric", "device": dev, **avail})
+        if c.get("has_charge"):   # nur Controller, die melden, ob sie laden (PlayStation, Switch)
+            self._publish(f"{d}/binary_sensor/retrohub/{s}_charging/config", {
+                "name": f"{name} lädt", "unique_id": f"retrohub_ctrl_{s}_charging", "state_topic": topic,
+                "value_template": "{{ value_json.charging }}", "device_class": "battery_charging",
+                "json_attributes_topic": topic,
+                "json_attributes_template": "{{ {'kabel': value_json.cable} | tojson }}",
+                "device": dev, **avail})
 
     @staticmethod
     def _controller_state(c: dict) -> dict:
         connected = bool(c.get("connected"))
+        charge = c.get("charge") if connected else None
         return {"battery": c.get("battery") if connected else None, "connected": "ON" if connected else "OFF",
-                "player": c.get("pad") if connected and c.get("pad") else None, "name": c.get("name")}
+                "player": c.get("pad") if connected and c.get("pad") else None, "name": c.get("name"),
+                "charging": None if charge is None else ("ON" if charge == "charging" else "OFF"),
+                "cable": None if charge is None else charge in ("charging", "full")}
+
+    def battery_alert(self, c: dict) -> None:
+        """Ereignis „Akku-Warnung“ (ohne retain – Home Assistant soll es genau einmal sehen)."""
+        self._publish(f"{self.base}/event/battery", {
+            "event_type": "akku_niedrig", "controller": c.get("name") or c.get("model") or "Controller",
+            "akku": c.get("battery"), "spieler": c.get("pad"), "bt_addr": c.get("bt_addr")}, retain=False, force=True)
 
     # ------------------------------------------------------------ Von RetroHub
     def update_session(self, snap: dict) -> None:
@@ -248,7 +269,7 @@ class HomeAssistantLink:
             seen.add(addr)
             known = self._controllers.get(addr)
             self._controllers[addr] = c
-            if known is None or known.get("name") != c.get("name") or known.get("model") != c.get("model"):
+            if known is None or any(known.get(k) != c.get(k) for k in ("name", "model", "has_charge")):
                 self._announce_controller(addr, c)
             self._publish(f"{self.base}/controller/{_slug(addr)}", self._controller_state(c))
         for addr in [a for a in self._controllers if a not in seen]:

@@ -11,7 +11,8 @@ Ab --fw 1.4 meldet er die gekoppelten Controller, versteht "einen Controller ent
 koppelt mit --pair-new einen zweiten Controller, sobald das Kopplungsfenster offen ist.
 
 --control PORT öffnet einen UDP-Port für Testbefehle (eine Zeile je Paket):
-  tap home | tap a | hold home 1.0 | battery 40 | combo home x
+  tap home | tap a | hold home 1.0 | battery 40 | power 2 | combo home x
+  (power: 0 unbekannt, 1 Akku, 2 lädt, 3 voll am Kabel)
 """
 import argparse
 import socket
@@ -39,6 +40,8 @@ def main():
     ap.add_argument("--hold", action="store_true")
     ap.add_argument("--fw", default="1.4.0", help="gemeldete Firmware-Version")
     ap.add_argument("--pair-new", action="store_true", help="zweiten Controller koppeln, wenn das Fenster offen ist")
+    ap.add_argument("--battery", type=int, default=200, help="Akku roh 1..255 (0 = unbekannt)")
+    ap.add_argument("--power", type=int, default=1, help="0 unbekannt, 1 Akku, 2 lädt, 3 voll")
     ap.add_argument("--control", type=int, default=0, help="UDP-Port für Testbefehle")
     a = ap.parse_args()
     mac = bytes.fromhex("24dcc3a1b2c3")
@@ -52,8 +55,8 @@ def main():
     dst = (a.server, a.port)
     fw = [int(x) for x in a.fw.split(".")]
     modern = tuple(fw) >= (1, 4, 0)
-    # Controller: Index -> (Adresse, Modell, Typ, Akku roh)
-    ctrls = {0: [bytes.fromhex("a0ab51112233"), b"DualSense", 16, 200]}
+    # Controller: Index -> (Adresse, Modell, Typ, Akku roh, Strom)
+    ctrls = {0: [bytes.fromhex("a0ab51112233"), b"DualSense", 16, a.battery, a.power]}
     known = [bytes.fromhex("a0ab51112233"), bytes.fromhex("c4cbd1445566")]  # zweiter: gekoppelt, aber aus
     seqs = {}
     pairing_until = [0.0]
@@ -63,8 +66,8 @@ def main():
         s.sendto(HELLO.pack(MAGIC, VER, 0x01, mac, *fw, 0, 4, flags, b"Wohnzimmer"), dst)
 
     def info(idx, connected=True):
-        addr, model, ctype, bat = ctrls[idx]
-        s.sendto(INFO.pack(MAGIC, VER, 0x03, idx, 1 if connected else 0, bat, 0, ctype, addr, model), dst)
+        addr, model, ctype, bat, power = ctrls[idx]
+        s.sendto(INFO.pack(MAGIC, VER, 0x03, idx, 1 if connected else 0, bat, power, ctype, addr, model), dst)
 
     def send_known():
         if not modern:
@@ -170,6 +173,9 @@ def main():
             elif parts[0] == "battery":
                 ctrls[0][3] = int(parts[1])
                 info(0)
+            elif parts[0] == "power":
+                ctrls[0][4] = int(parts[1])
+                info(0)
 
     hello()
     recv_all()
@@ -192,7 +198,7 @@ def main():
                 state(idx)
             send_known()
             if a.pair_new and now < pairing_until[0] and 1 not in ctrls:
-                ctrls[1] = [bytes.fromhex("c8e2d1778899"), b"Xbox Wireless Controller", 37, 0]
+                ctrls[1] = [bytes.fromhex("c8e2d1778899"), b"Xbox Wireless Controller", 37, 0, 0]
                 if ctrls[1][0] not in known:
                     known.append(ctrls[1][0])
                 print("  neuer Controller gekoppelt", flush=True)

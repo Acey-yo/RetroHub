@@ -1,2 +1,2 @@
 """RetroHub – Retro-Spiele vom Proxmox-Server auf den Fernseher streamen."""
-__version__ = "0.5.3"
+__version__ = "0.6.0"

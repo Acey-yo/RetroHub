@@ -254,6 +254,87 @@ static void rh_on_device_disconnected(uni_hid_device_t* d) {
     rh_net_kick();
 }
 
+// ------------------------------------------------------------------ Ladezustand
+// Bluepad32 meldet nur den Füllstand. Ob ein Kabel steckt und der Controller lädt, steht aber mit
+// in den Rohdaten. Deshalb hängt sich RetroHub vor den Parser von Bluepad32 und liest es selbst.
+static report_parse_input_report_fn_t s_orig_parse[RH_MAX_CTRL];
+
+static void set_power(int idx, uint8_t power) {
+    if (g_ctrl[idx].power != power) {
+        g_ctrl[idx].power = power;
+        g_ctrl[idx].info_dirty = true;
+    }
+}
+
+static void rh_parse_input_report(uni_hid_device_t* d, const uint8_t* report, uint16_t len) {
+    int idx = uni_hid_device_get_idx_for_instance(d);
+    if (idx < 0 || idx >= RH_MAX_CTRL || !s_orig_parse[idx])
+        return;
+    s_orig_parse[idx](d, report, len);
+
+    uint8_t power = RH_POWER_UNKNOWN;
+    switch (d->controller_type) {
+        case CONTROLLER_TYPE_PS4Controller:
+            // Bluetooth-Bericht 0x11: Status ab Byte 32 – Bits 0-3 Füllstand (0-10, 11 = voll), Bit 4 Kabel
+            if (report[0] == 0x11 && len == 78) {
+                uint8_t st = report[32];
+                uint8_t cap = st & 0x0F;
+                if (!(st & 0x10))
+                    power = RH_POWER_BATTERY;
+                else if (cap >= 11)
+                    power = RH_POWER_FULL;
+                else
+                    power = RH_POWER_CHARGING;
+                // Bluepad32 rechnet cap * 25 + 1 – bei 11 (voll am Kabel) läuft das über und zeigt ~8 %
+                if (cap > 10)
+                    d->controller.battery = UNI_CONTROLLER_BATTERY_FULL;
+            }
+            break;
+        case CONTROLLER_TYPE_PS5Controller:
+            // Bericht 0x31: Status in Byte 54 – Bits 0-3 Füllstand, Bits 4-7 Ladezustand
+            if (report[0] == 0x31 && len == 78) {
+                uint8_t st = report[54] >> 4;
+                if (st == 0x0)
+                    power = RH_POWER_BATTERY;
+                else if (st == 0x1)
+                    power = RH_POWER_CHARGING;
+                else if (st == 0x2)
+                    power = RH_POWER_FULL;
+                if (power == RH_POWER_FULL)
+                    d->controller.battery = UNI_CONTROLLER_BATTERY_FULL;
+            }
+            break;
+        case CONTROLLER_TYPE_SwitchProController:
+        case CONTROLLER_TYPE_SwitchJoyConLeft:
+        case CONTROLLER_TYPE_SwitchJoyConRight:
+        case CONTROLLER_TYPE_SwitchJoyConPair:
+            // Berichte 0x21/0x30: Byte 2 – Bits 5-7 Füllstand (0-4), Bit 4 lädt
+            if ((report[0] == 0x21 || report[0] == 0x30) && len >= 3) {
+                uint8_t bc = report[2];
+                if (bc & 0x10)
+                    power = (bc >> 5) >= 4 ? RH_POWER_FULL : RH_POWER_CHARGING;
+                else
+                    power = RH_POWER_BATTERY;
+            }
+            break;
+        default:
+            return;
+    }
+    if (power == RH_POWER_UNKNOWN)
+        return;
+    taskENTER_CRITICAL(&g_ctrl_mux);
+    set_power(idx, power);
+    taskEXIT_CRITICAL(&g_ctrl_mux);
+}
+
+static void hook_parser(uni_hid_device_t* d, int idx) {
+    report_parse_input_report_fn_t cur = d->report_parser.parse_input_report;
+    if (!cur || cur == rh_parse_input_report)
+        return;
+    s_orig_parse[idx] = cur;
+    d->report_parser.parse_input_report = rh_parse_input_report;
+}
+
 static uni_error_t rh_on_device_ready(uni_hid_device_t* d) {
     int idx = uni_hid_device_get_idx_for_instance(d);
     if (idx < 0 || idx >= RH_MAX_CTRL)
@@ -267,9 +348,11 @@ static uni_error_t rh_on_device_ready(uni_hid_device_t* d) {
     c->state_dirty = true;
     c->ctype = d->controller_type;
     c->battery = 0;
+    c->power = RH_POWER_UNKNOWN;
     memcpy(c->bt_addr, d->conn.btaddr, 6);
     strlcpy(c->model, (model && *model) ? model : d->name, sizeof(c->model));
     taskEXIT_CRITICAL(&g_ctrl_mux);
+    hook_parser(d, idx);
     known_add(d->conn.btaddr);
     // Bis der Server einen Spieler zuweist: LEDs aus, kurzes Feedback
     apply_player(d, 0, 0, 0, 0);

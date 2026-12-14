@@ -21,7 +21,7 @@ Kopf jedes Pakets (4 Bytes): `'R' 'H'`, Version `1`, Typ.
 |---|---|---|---|
 | 0x01 | HELLO | 40 | MAC[6], Firmware[3], Link (0 = Ethernet, 1 = WLAN), max. Controller, Flags, Name[24] |
 | 0x02 | STATE | 24 | seq u16, Index u8, Flags u8 (bit0 verbunden), Steuerkreuz u8, Sondertasten u8, Tasten u16, LX/LY/RX/RY i16 (−512…511), Bremse/Gas u16 (0…1023) |
-| 0x03 | INFO | 48 | Index u8, verbunden u8, Akku u8 (0 = unbekannt, 1 = leer … 255 = voll, wie Bluepad32), reserviert u8, Controller-Typ u16 (Bluepad32), BT-Adresse[6], Modell[32] |
+| 0x03 | INFO | 48 | Index u8, verbunden u8, Akku u8 (0 = unbekannt, 1 = leer … 255 = voll, wie Bluepad32), Strom u8 (ab Firmware 1.5: 0 = unbekannt, 1 = Akku, 2 = lädt, 3 = voll am Kabel – nur PlayStation- und Switch-Controller), Controller-Typ u16 (Bluepad32), BT-Adresse[6], Modell[32] |
 | 0x04 | HEARTBEAT | 22 | MAC[6], Laufzeit s u32, RSSI i8, Link u8, Flags u8, Anzahl verbunden u8, freier Heap u32 |
 | 0x05 | PONG | 8 | Antwort auf PING mit demselben Token u32 (ab Firmware 1.2) |
 | 0x07 | KNOWN | 104 | Anzahl u8, reserviert u8, Restzeit des Kopplungsfensters in s u16 (0 = geschlossen), BT-Adressen[16][6] – ab Firmware 1.4 |
@@ -107,15 +107,21 @@ Navigation, das Spiel bekommt nichts; danach erst wieder, wenn alle Tasten losge
    `savestate_thumbnail_enable`).
 
 Weitere Ereignisse an die Clients: `{"type":"battery_low","name","battery","pad"}` (einmal unter
-15 %, erst über 25 % wieder), `{"type":"pairing",…}`, `{"type":"controller_new",…}`.
+15 %, erst über 25 % wieder, nicht am Ladekabel), `{"type":"pairing",…}`, `{"type":"controller_new",…}`.
 
 ## Home Assistant (MQTT)
 
 Discovery unter `homeassistant/…`, Zustand unter `retrohub/state` (`status`, `playing`, `game`,
 `system`, `game_id`), je Controller `retrohub/controller/<adresse ohne :>` (`battery`,
-`connected`, `player`), Verfügbarkeit `retrohub/status` (online/offline, letzter Wille).
+`connected`, `player`, `charging`, `cable`), Verfügbarkeit `retrohub/status` (online/offline, letzter Wille).
 Alle Entitäten gehören zum einen Gerät „RetroHub“, auch die der Controller („<Name> Akku“,
-„<Name> verbunden“, „<Name> Spieler“; Discovery unter `homeassistant/<typ>/retrohub/<adresse>_<wert>`).
+„<Name> verbunden“, „<Name> Spieler“, „<Name> lädt“ – Letzteres nur bei Controllern, die das melden;
+Discovery unter `homeassistant/<typ>/retrohub/<adresse>_<wert>`).
+Ereignis „Akku-Warnung“ (`event.retrohub_akku_warnung`, Typ `akku_niedrig`, Thema
+`retrohub/event/battery`, ohne retain): sobald ein Controller beim Spielen die Schwelle
+`homeassistant.battery_alert` (Standard 10 %) erreicht oder schon so leer eingeschaltet wird.
+Attribute `controller`, `akku`, `spieler`, `bt_addr`. Nicht am Ladekabel; erneut erst, wenn er aus war,
+geladen hat oder 10 Punkte darüber lag, und höchstens alle 5 Minuten.
 Bis 0.5.0 war jeder Controller ein eigenes Gerät – diese alten Einträge löscht RetroHub selbst.
 Befehle: `retrohub/command/stop`, `…/pairing`, `…/wake`. Startet Home Assistant neu
 (`homeassistant/status` = online), sendet RetroHub alles erneut.
@@ -136,7 +142,7 @@ de.retrohub.tv/de.retrohub.tv.LauncherActivity` auf (höchstens einmal pro Minut
 ## Controller-Verwaltung (HTTP)
 
 `GET /api/tv/controllers` liefert alle je gekoppelten Controller mit Name, Modell, Akku (Prozent),
-Spieler, Empfänger und Profil sowie den Zustand des Kopplungsfensters. Gespeichert in
+`charge` (`battery`/`charging`/`full` oder null), Spieler, Empfänger und Profil sowie den Zustand des Kopplungsfensters. Gespeichert in
 `data/controllers.json`. Ändern: `POST …/pairing {"open":true,"seconds":120}`,
 `PUT /api/tv/controllers/<Adresse> {"name","profile","reset_profile","set_slot","slot"}`,
 `DELETE /api/tv/controllers/<Adresse>`, `POST …/<Adresse>/rumble`. Dieselben Wege gibt es unter

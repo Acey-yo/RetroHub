@@ -8,6 +8,7 @@ import os
 import shutil
 import socket
 import subprocess
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -59,10 +60,15 @@ async def _ha_command(cmd: str) -> None:
 
 
 ha = HomeAssistantLink(settings, _ha_command)
-# Akku-Warnung: Controller, die schon gewarnt wurden (erst über 25 % wieder scharf)
+# Akku-Warnung im Fernseher: Controller, die schon gewarnt wurden (erst über 25 % wieder scharf)
 _battery_warned: set[str] = set()
 _connected_before: set[str] | None = None
 BATTERY_WARN, BATTERY_REARM = 15, 25
+# Akku-Warnung an Home Assistant: gewarnt seit (Adresse -> Zeit). Wieder scharf, wenn er ausgeht, lädt
+# oder 10 Punkte über der Schwelle liegt – höchstens alle 5 Minuten, falls die Verbindung kurz abreißt.
+_ha_armed: dict[str, bool] = {}
+_ha_alerted_at: dict[str, float] = {}
+HA_ALERT_PAUSE = 300
 ADMIN_TOKEN = os.environ.get("RETROHUB_ADMIN_TOKEN", "")
 auth = Auth()
 REPO = os.environ.get("RETROHUB_REPO", "Acey-yo/RetroHub")
@@ -200,15 +206,30 @@ def _on_controller_status(status: dict) -> dict:
             and session.state != "playing":
         asyncio.create_task(wake.wake("Controller eingeschaltet"))
     _connected_before = connected if status.get("online") else _connected_before
+    try:
+        alert_at = max(0, min(100, int(settings.get("homeassistant", "battery_alert", 10) or 0)))
+    except (TypeError, ValueError):
+        alert_at = 10
+    now = time.time()
     for c in items:
-        bat = c["battery"]
-        if not c["connected"] or bat is None or bat >= BATTERY_REARM:
-            _battery_warned.discard(c["bt_addr"])
-        elif bat <= BATTERY_WARN and c["bt_addr"] not in _battery_warned:
-            _battery_warned.add(c["bt_addr"])
+        bat, addr = c["battery"], c["bt_addr"]
+        cable = c.get("charge") in ("charging", "full")
+        if not c["connected"] or bat is None or cable or bat >= BATTERY_REARM:
+            _battery_warned.discard(addr)
+        elif bat <= BATTERY_WARN and addr not in _battery_warned:
+            _battery_warned.add(addr)
             log.info("Akku fast leer: %s (%d %%)", c["name"], bat)
-            events.publish({"type": "battery_low", "bt_addr": c["bt_addr"], "name": c["name"],
+            events.publish({"type": "battery_low", "bt_addr": addr, "name": c["name"],
                             "battery": bat, "pad": c["pad"]})
+        # Home Assistant: auch gleich beim Einschalten, wenn er schon fast leer ist
+        if not c["connected"] or cable or (bat is not None and bat > alert_at + 10):
+            _ha_armed[addr] = True
+        elif alert_at and bat is not None and bat <= alert_at and _ha_armed.get(addr, True) \
+                and now - _ha_alerted_at.get(addr, 0.0) >= HA_ALERT_PAUSE:
+            _ha_armed[addr] = False
+            _ha_alerted_at[addr] = now
+            log.info("Akku-Warnung an Home Assistant: %s (%d %%)", c["name"], bat)
+            ha.battery_alert(c)
     ha.update_controllers(items)
     return {"list": items, "pairing": pairing.snapshot()}
 

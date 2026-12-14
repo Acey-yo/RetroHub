@@ -8,7 +8,7 @@
 #include "freertos/task.h"
 
 #define RH_FW_MAJOR 1
-#define RH_FW_MINOR 4
+#define RH_FW_MINOR 5
 #define RH_FW_PATCH 0
 
 #define RH_MAX_CTRL CONFIG_BLUEPAD32_MAX_DEVICES
@@ -78,7 +78,7 @@ typedef struct __attribute__((packed)) {
     uint8_t idx;
     uint8_t connected;
     uint8_t battery;
-    uint8_t reserved;
+    uint8_t power;  // RH_POWER_*: lädt / voll / Akku (0 = unbekannt)
     uint16_t ctype;
     uint8_t bt_addr[6];
     char model[32];
@@ -185,10 +185,17 @@ typedef struct {
     int16_t lx, ly, rx, ry;
     uint16_t brake, throttle;
     uint8_t battery;
+    uint8_t power;
     uint16_t ctype;
     uint8_t bt_addr[6];
     char model[32];
 } rh_ctrl_t;
+
+// Stromversorgung des Controllers (nur PlayStation- und Switch-Controller melden das)
+#define RH_POWER_UNKNOWN 0
+#define RH_POWER_BATTERY 1   // läuft auf Akku
+#define RH_POWER_CHARGING 2  // Kabel dran, lädt
+#define RH_POWER_FULL 3      // Kabel dran, voll
 
 extern rh_ctrl_t g_ctrl[RH_MAX_CTRL];
 extern portMUX_TYPE g_ctrl_mux;

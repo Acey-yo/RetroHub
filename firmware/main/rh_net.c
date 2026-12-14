@@ -383,6 +383,7 @@ static void net_task(void* arg) {
                     inf.idx = i;
                     inf.connected = c.connected;
                     inf.battery = c.battery;
+                    inf.power = c.power;
                     inf.ctype = c.ctype;
                     memcpy(inf.bt_addr, c.bt_addr, 6);
                     strlcpy(inf.model, c.model, sizeof(inf.model));

@@ -35,6 +35,10 @@ def battery_percent(raw: int | None) -> int | None:
     return max(0, min(100, round((int(raw) - 1) * 100 / 250)))
 
 
+# Stromversorgung laut Firmware (ab 1.5): 1 Akku, 2 lädt, 3 voll am Kabel
+CHARGE = {1: "battery", 2: "charging", 3: "full"}
+
+
 def default_profile(deadzone: float) -> dict:
     return {"remap": {}, "deadzone": round(float(deadzone), 2), "sensitivity": 1.0, "trigger": 0.0, "rumble": 100}
 
@@ -113,7 +117,11 @@ class ControllerRegistry:
                     a = norm_addr(c.get("bt_addr", ""))
                     if not a or a in self._removed:
                         continue
-                    live[a] = {"model": c.get("model") or "", "battery": battery_percent(c.get("battery")),
+                    charge = CHARGE.get(c.get("power") or 0)
+                    battery = battery_percent(c.get("battery"))
+                    if charge == "full":
+                        battery = 100
+                    live[a] = {"model": c.get("model") or "", "battery": battery, "charge": charge,
                                "pad": c.get("pad"), "esp": esp.get("name") or "ESP32", "esp_id": esp.get("id")}
                     known_by.setdefault(a, set()).add(esp.get("name") or "ESP32")
                     entry = self._data.get(a)
@@ -123,6 +131,9 @@ class ControllerRegistry:
                         changed = True
                     elif c.get("model") and entry.get("model") != c.get("model"):
                         entry["model"] = c.get("model")
+                        changed = True
+                    if charge and not entry.get("has_charge"):   # meldet, ob er lädt
+                        entry["has_charge"] = True
                         changed = True
                     entry["last_seen"] = now
             # nur auf dem Empfänger bekannt (vor dieser Version gekoppelt): ebenfalls aufnehmen
@@ -174,6 +185,8 @@ class ControllerRegistry:
                     "model": model,
                     "connected": live is not None,
                     "battery": live.get("battery") if live else None,
+                    "charge": live.get("charge") if live else None,
+                    "has_charge": bool(entry.get("has_charge")),
                     "pad": live.get("pad") if live else None,
                     "receiver": live.get("esp") if live else ", ".join(sorted(self._known_by.get(a, []))) or None,
                     "paired": a in self._known_by,

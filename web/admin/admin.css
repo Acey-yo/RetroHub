@@ -248,6 +248,9 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .bat.low { border-color: var(--bad); }
 .bat.low::after, .bat.low i { background: var(--bad); }
 .bat-pct { font-variant-numeric: tabular-nums; font-size: .92rem; min-width: 2.8rem; text-align: right; }
+.bat.cable i { background: var(--ok); }
+.bat b { position: absolute; inset: 0; display: grid; place-items: center; font-size: .7rem; line-height: 1; color: var(--ink); text-shadow: 0 0 2px var(--surface), 0 0 2px var(--surface); }
+.bat-note { font-size: .85rem; color: var(--ok); }
 .tag { display: inline-block; font-size: .75rem; font-weight: 600; color: var(--accent); background: #f1edff; border-radius: 4px; padding: .05rem .4rem; vertical-align: .1em; }
 .pairing.open { background: #f4fbf6; }
 .dot.pulse { animation: pulse 1.2s ease-in-out infinite; }

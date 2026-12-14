@@ -246,6 +246,7 @@ class Controller:
     ctype: int = 0
     bt_addr: str = ""
     battery: int = 0
+    power: int = 0  # 0 unbekannt, 1 Akku, 2 lädt, 3 voll am Kabel
     pad: int | None = None
     last_state: dict = field(default_factory=dict)
     last_seq: int = -1
@@ -406,10 +407,10 @@ class Daemon(asyncio.DatagramProtocol):
         esp = self._esp_for(addr)
         if not esp:
             return
-        _, _, _, idx, connected, battery, _r, ctype, bt, model = INFO.unpack_from(data)
+        _, _, _, idx, connected, battery, power, ctype, bt, model = INFO.unpack_from(data)
         c = esp.ctrl(idx)
         was = c.connected
-        c.connected, c.battery, c.ctype = bool(connected), battery, ctype
+        c.connected, c.battery, c.power, c.ctype = bool(connected), battery, power, ctype
         c.bt_addr, c.model = mac_str(bt), cstr(model) or CONTROLLER_TYPES.get(ctype, f"Typ {ctype}")
         if c.connected and not was:
             self.forgotten.discard(c.bt_addr)  # neu gekoppelt
@@ -701,7 +702,7 @@ class Daemon(asyncio.DatagramProtocol):
                 "allow_new": not bool(esp.flags & FLAG_LOCKED), "pairing_left": esp.pairing_left,
                 "known": esp.known,
                 "controllers": [{"index": c.idx, "connected": c.connected, "model": c.model, "bt_addr": c.bt_addr,
-                                 "battery": c.battery, "pad": c.pad, "ctype": c.ctype}
+                                 "battery": c.battery, "power": c.power, "pad": c.pad, "ctype": c.ctype}
                                 for c in esp.controllers.values() if c.connected],
             })
         pads = [{"pad": p.index, "active": p.ui is not None,

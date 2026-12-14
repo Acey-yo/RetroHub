@@ -467,9 +467,11 @@
     };
     return L[k] || k;
   }
-  function batteryHtml(pct) {
+  function batteryHtml(pct, charge) {
     if (pct == null) return `<span class="sub">Akku unbekannt</span>`;
-    return `<span class="bat${pct < 20 ? " low" : ""}" role="img" aria-label="Akku ${pct} Prozent"><i style="width:${Math.max(6, pct)}%"></i></span><span class="bat-pct">${pct} %</span>`;
+    const cable = charge === "charging" || charge === "full";
+    const note = charge === "charging" ? "lädt" : charge === "full" ? "voll geladen" : "";
+    return `${note ? `<span class="bat-note">${note}</span>` : ""}<span class="bat${pct < 20 && !cable ? " low" : ""}${cable ? " cable" : ""}" role="img" aria-label="Akku ${pct} Prozent${note ? ", " + note : ""}"><i style="width:${Math.max(6, pct)}%"></i>${cable ? '<b aria-hidden="true">⚡</b>' : ""}</span><span class="bat-pct">${pct} %</span>`;
   }
   function ago(ts) {
     if (!ts) return "";
@@ -550,7 +552,7 @@
         <span class="dot ${ct.connected ? "ok" : ""}"></span>
         <div class="grow"><div class="title">${esc(ct.name)}${ct.custom_profile ? ` <span class="tag">eigenes Profil</span>` : ""}</div>
           <div class="sub">${esc(sub)}</div></div>
-        <div class="battery">${ct.connected ? batteryHtml(ct.battery) : ""}</div>
+        <div class="battery">${ct.connected ? batteryHtml(ct.battery, ct.charge) : ""}</div>
         <div class="row-actions">
           <button class="btn small" data-ct="edit" aria-expanded="${open}">${open ? "Schließen" : "Einstellungen"}</button>
           ${ct.connected ? `<button class="btn small" data-ct="rumble">Vibrieren</button>` : ""}
@@ -677,7 +679,7 @@
     if (S.ctrlOpen || document.activeElement?.matches("select,input")) {
       (ev.list || []).forEach((ct) => {
         const row = main.querySelector(`[data-addr="${CSS.escape(ct.bt_addr)}"] .battery`);
-        if (row) row.innerHTML = ct.connected ? batteryHtml(ct.battery) : "";
+        if (row) row.innerHTML = ct.connected ? batteryHtml(ct.battery, ct.charge) : "";
       });
       return;
     }
@@ -780,12 +782,13 @@
         <p class="lead">RetroHub meldet sich bei Home Assistant und kann den Fernseher einschalten, sobald jemand einen Controller anmacht.</p>
         <div class="panel" id="intStatus">${integrationStatus(st)}</div>
       </section>
-      ${formSection("Home Assistant (MQTT)", `Über MQTT-Discovery erscheint RetroHub in Home Assistant als Gerät mit <b>Status</b>, <b>Spiel</b>, <b>Spielt</b> und den Tasten <b>Spiel beenden</b>, <b>Controller koppeln</b> und <b>Fernseher einschalten</b>. Dazu kommen für jeden Controller <b>Akku</b>, <b>verbunden</b> und <b>Spieler</b> – alles gesammelt am Gerät RetroHub. Den Broker hast du schon, wenn du Zigbee2MQTT nutzt.`,
+      ${formSection("Home Assistant (MQTT)", `Über MQTT-Discovery erscheint RetroHub in Home Assistant als Gerät mit <b>Status</b>, <b>Spiel</b>, <b>Spielt</b> und den Tasten <b>Spiel beenden</b>, <b>Controller koppeln</b> und <b>Fernseher einschalten</b>. Dazu kommen für jeden Controller <b>Akku</b>, <b>verbunden</b>, <b>Spieler</b> und – bei PlayStation- und Switch-Controllern – <b>lädt</b>, außerdem das Ereignis <b>Akku-Warnung</b>. Alles gesammelt am Gerät RetroHub. Den Broker hast du schon, wenn du Zigbee2MQTT nutzt.`,
         `${F.check("homeassistant.enabled", "Mit Home Assistant verbinden")}
          <div class="grid2">${F.text("homeassistant.host", "MQTT-Broker", "IP oder Name, z. B. die von Home Assistant.")}
          ${F.number("homeassistant.port", "Port", "", 'min="1" max="65535"')}</div>
          <div class="grid2">${F.text("homeassistant.user", "Benutzer", "Leer lassen, wenn der Broker keinen braucht.", 'autocomplete="off"')}
          ${F.text("homeassistant.password", "Passwort", "", 'type="password" autocomplete="new-password"')}</div>
+         ${F.number("homeassistant.battery_alert", "Akku-Warnung ab (%)", "Löst das Ereignis „Akku-Warnung“ aus – sobald ein Controller beim Spielen so weit leer ist oder schon so leer eingeschaltet wird. Nicht, solange er am Kabel hängt. 0 = aus.", 'min="0" max="100"')}
          <details><summary>Erweitert</summary><div class="grid2">${F.text("homeassistant.base_topic", "Basis-Thema")}${F.text("homeassistant.discovery_prefix", "Discovery-Präfix")}</div></details>`,
         async (patch, btn) => { const r = await saveSettings(patch, btn); if (r) setTimeout(refreshIntegrations, 1500); })}
       <section class="section"><h2>Beispiele für Automationen</h2>
@@ -802,12 +805,15 @@ actions:
 
 alias: Controller-Akku fast leer
 triggers:
-  - trigger: numeric_state
-    entity_id: sensor.retrohub_dualsense_akku
-    below: 20
+  - trigger: event.received
+    target: { entity_id: event.retrohub_akku_warnung }
+    options: { event_type: [akku_niedrig] }
 actions:
   - action: notify.notify
-    data: { message: "DualSense: Akku unter 20 %" }</pre></div>
+    data:
+      message: >-
+        {{ trigger.to_state.attributes.controller }}:
+        nur noch {{ trigger.to_state.attributes.akku }} %</pre></div>
       </section>
       ${formSection("Fernseher einschalten", `Schaltest du einen Controller ein, während die RetroHub-App nicht offen ist, weckt RetroHub den Fire TV über ADB und öffnet die App. Über HDMI-CEC geht der Fernseher mit an. Einmalig am Fire TV: Einstellungen → Mein Fire TV → Info → sieben Mal auf den Namen tippen, dann unter Entwickleroptionen <b>ADB-Debugging</b> einschalten. Beim ersten Test fragt der Fernseher, ob er RetroHub vertraut – <b>Immer erlauben</b> wählen.`,
         `${F.check("wake.enabled", "Fire TV wecken, wenn ein Controller eingeschaltet wird")}

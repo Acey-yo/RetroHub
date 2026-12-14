@@ -392,6 +392,10 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
                 }
             });
             r.setAlpha(c.connected ? 1f : 0.62f);
+            View bat = r.findViewWithTag("battery");
+            if (bat instanceof BatteryView) {
+                ((BatteryView) bat).setCable(c.onCable());
+            }
             onFocusShow(r, c.addr);
         }
         if (pairingOpen) {
@@ -540,6 +544,7 @@ public class ControllersActivity extends Activity implements NavSocket.Listener 
         if (c.connected) {
             BatteryView bat = new BatteryView(this);
             bat.setPercent(c.battery);
+            bat.setCable(c.onCable());
             status.addView(bat);
             TextView pct = new TextView(this);
             pct.setText(c.battery < 0 ? getString(R.string.rh_ctrl_battery_unknown) : c.battery + " %");

@@ -22,6 +22,8 @@ final class Controllers {
         boolean customName;
         boolean customProfile;
         int battery = -1;
+        /** null = unbekannt, sonst "battery", "charging" oder "full" (am Kabel, voll) */
+        String charge;
         int pad;
         int slot;
         JSONObject profile = new JSONObject();
@@ -33,15 +35,35 @@ final class Controllers {
             }
             StringBuilder b = new StringBuilder();
             b.append(pad > 0 ? "Spieler " + pad : "Kein Spieler frei");
+            String ch = chargeText();
+            if (ch != null) {
+                b.append(" · ").append(ch);
+            }
             if (receiver != null && !receiver.isEmpty()) {
                 b.append(" · ").append(receiver);
             }
             return b.toString();
         }
 
+        /** Steckt ein Ladekabel (lädt oder schon voll)? */
+        boolean onCable() {
+            return connected && ("charging".equals(charge) || "full".equals(charge));
+        }
+
+        /** „lädt“ / „voll geladen“ oder null, wenn er auf Akku läuft bzw. es nicht meldet. */
+        String chargeText() {
+            if (!connected) {
+                return null;
+            }
+            if ("charging".equals(charge)) {
+                return "lädt";
+            }
+            return "full".equals(charge) ? "voll geladen" : null;
+        }
+
         /** Für einen schnellen Vergleich, ob sich etwas Sichtbares geändert hat. */
         String digest() {
-            return addr + name + connected + battery + pad + slot + paired + profile;
+            return addr + name + connected + battery + charge + pad + slot + paired + profile;
         }
     }
 
@@ -66,6 +88,7 @@ final class Controllers {
             c.connected = o.optBoolean("connected");
             c.paired = o.optBoolean("paired", true);
             c.battery = o.isNull("battery") ? -1 : o.optInt("battery", -1);
+            c.charge = o.isNull("charge") ? null : o.optString("charge", null);
             c.pad = o.isNull("pad") ? 0 : o.optInt("pad");
             c.slot = o.isNull("slot") ? 0 : o.optInt("slot");
             JSONObject p = o.optJSONObject("profile");

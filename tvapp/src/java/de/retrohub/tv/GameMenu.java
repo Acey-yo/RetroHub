@@ -709,7 +709,9 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
             name.setTextColor(0xFFFFFFFF);
             name.setSingleLine(true);
             TextView sub = new TextView(c);
-            sub.setText(it.pad > 0 ? c.getString(R.string.rh_ctrl_player, it.pad) : c.getString(R.string.rh_ctrl_no_slot));
+            String who = it.pad > 0 ? c.getString(R.string.rh_ctrl_player, it.pad) : c.getString(R.string.rh_ctrl_no_slot);
+            String ch = it.chargeText();
+            sub.setText(ch == null ? who : who + " · " + ch);
             sub.setTypeface(Fonts.text());
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             sub.setTextColor(0xC2FFFFFF);
@@ -718,6 +720,7 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
             row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             BatteryView bat = new BatteryView(c);
             bat.setPercent(it.battery);
+            bat.setCable(it.onCable());
             row.addView(bat);
             TextView pct = new TextView(c);
             pct.setText(Controllers.batteryText(it.battery));
