@@ -234,14 +234,18 @@ class SessionManager:
 
     @staticmethod
     async def _stop_proc(proc: Proc) -> None:
-        # Sauber beenden (speichert Autosave-State), danach hart
+        # Sauber beenden (speichert Autosave-State), danach hart. RetroArch will das Beenden zweimal
+        # gedrückt haben (quit_press_twice – schützt vor versehentlichem Select+Start im Spiel).
+        # Wer über RetroHub beendet, hat schon bestätigt: also gleich zweimal QUIT schicken.
         if FAKE:
             await proc.stop()
             return
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
                 s.sendto(b"QUIT", ("127.0.0.1", 55355))
-            await asyncio.wait_for(proc.proc.wait(), 4)
+                await asyncio.sleep(0.25)
+                s.sendto(b"QUIT", ("127.0.0.1", 55355))
+            await asyncio.wait_for(proc.proc.wait(), 5)
         except (OSError, asyncio.TimeoutError):
             await proc.stop()
 

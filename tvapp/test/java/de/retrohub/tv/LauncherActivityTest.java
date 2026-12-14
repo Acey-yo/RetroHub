@@ -137,7 +137,8 @@ public class LauncherActivityTest {
             } else if (path.equals("/api/tv/controllers/pairing")) {
                 body = "{\"open\":true,\"left\":120,\"seconds\":120}";
             } else if (path.equals("/api/tv/overlay")) {
-                boolean closing = sent.toString().contains("close") || sent.toString().contains("\"load\"");
+                boolean closing = sent.toString().contains("close") || sent.toString().contains("\"load\"")
+                        || sent.toString().contains("\"quit\"");
                 body = "{\"ok\":true,\"open\":" + !closing + "}";
             } else if (path.equals("/api/info")) {
                 body = "{\"name\":\"RetroHub\",\"version\":\"0.3.0\",\"moonlight\":{}}";
@@ -523,15 +524,47 @@ public class LauncherActivityTest {
         String before = title(a);
         ServerLink.get().onServerEvent(nav("right"));
         assertEquals(before, title(a));
-        // Beenden braucht zweimal OK
+        // Beenden fragt nach: B oder „Abbrechen“ führt zurück ins Menü
         ServerLink.get().onServerEvent(nav("down"));
         ServerLink.get().onServerEvent(nav("a"));
+        idle(200);
+        assertTrue(GameMenu.inQuitConfirm());
+        assertEquals(0, GameMenu.quitConfirmSelection());
+        assertTrue(bodies.stream().noneMatch(b -> b.contains("\"quit\"")));
+        ServerLink.get().onServerEvent(nav("b"));
+        assertFalse(GameMenu.inQuitConfirm());
+        assertEquals("quit", GameMenu.selectedAction());
+        ServerLink.get().onServerEvent(nav("a"));
+        ServerLink.get().onServerEvent(nav("right"));
+        assertEquals(1, GameMenu.quitConfirmSelection());
+        ServerLink.get().onServerEvent(nav("a"));
+        assertFalse(GameMenu.inQuitConfirm());
         idle(200);
         assertTrue(bodies.stream().noneMatch(b -> b.contains("\"quit\"")));
         // B schließt
         ServerLink.get().onServerEvent(nav("b"));
         waitFor(() -> GameMenu.visibleView() == null, "Menü geschlossen");
         assertTrue(bodies.stream().anyMatch(b -> b.contains("\"close\"")));
+    }
+
+    @Test
+    public void gameMenuQuitAfterConfirm() throws Exception {
+        start();
+        ServerLink.get().onServerEvent(new JSONObject().put("type", "overlay").put("open", true)
+                .put("game", new JSONObject().put("id", "000000000002").put("title", "Banjo-Kazooie"))
+                .put("has_state", false).put("autosave", true));
+        idle(100);
+        for (int i = 0; i < 3; i++) {
+            ServerLink.get().onServerEvent(nav("down"));
+        }
+        assertEquals("quit", GameMenu.selectedAction());
+        ServerLink.get().onServerEvent(nav("a"));
+        assertTrue(GameMenu.inQuitConfirm());
+        // OK auf „Beenden“: genau eine Anfrage, danach ist das Menü zu
+        ServerLink.get().onServerEvent(nav("a"));
+        waitFor(() -> bodies.stream().anyMatch(b -> b.contains("\"quit\"")), "Beenden gesendet");
+        waitFor(() -> GameMenu.visibleView() == null, "Menü zu");
+        assertEquals(1, bodies.stream().filter(b -> b.contains("\"quit\"")).count());
     }
 
     @Test

@@ -132,7 +132,13 @@
     <string name="rh_gm_load_none">Noch kein Spielstand</string>
     <string name="rh_gm_retroarch">RetroArch-Menü</string>
     <string name="rh_gm_quit">Spiel beenden</string>
-    <string name="rh_gm_quit_confirm">Wirklich beenden? Nochmal OK</string>
+    <string name="rh_gm_quit_title">Spiel wirklich beenden?</string>
+    <string name="rh_gm_quit_autosave">Dein Fortschritt wird automatisch gesichert – beim nächsten Start geht es genau hier weiter.</string>
+    <string name="rh_gm_quit_lost">Was du nicht gespeichert hast, geht verloren.</string>
+    <string name="rh_gm_quit_yes">Beenden</string>
+    <string name="rh_gm_quit_no">Abbrechen</string>
+    <string name="rh_gm_quitting">Beende …</string>
+    <string name="rh_gm_quit_hint">◀ ▶ wählt · OK bestätigt · B zurück</string>
     <string name="rh_gm_controllers">Controller</string>
     <string name="rh_gm_hint">B oder PS-Taste: weiterspielen</string>
     <!-- Spielstände, Akku, Spielzeit -->

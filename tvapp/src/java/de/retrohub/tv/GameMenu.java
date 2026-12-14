@@ -80,8 +80,11 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
     private final List<String> actions = new ArrayList<>();
     private final List<TextView> actionViews = new ArrayList<>();
     private int selected;
-    private boolean quitArmed;
     private boolean busy;
+    // Nachfrage „Spiel wirklich beenden?“ (0 = Beenden, 1 = Abbrechen)
+    private View confirm;
+    private final List<TextView> confirmViews = new ArrayList<>();
+    private int confirmSel;
 
     private GameMenu() {}
 
@@ -106,6 +109,16 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
 
     static String selectedAction() {
         return instance == null || instance.actions.isEmpty() ? null : instance.actions.get(instance.selected);
+    }
+
+    /** Für Tests: ist die Nachfrage „Spiel wirklich beenden?“ zu sehen? */
+    static boolean inQuitConfirm() {
+        return instance != null && instance.confirm != null;
+    }
+
+    /** Für Tests: 0 = „Beenden“ gewählt, 1 = „Abbrechen“. */
+    static int quitConfirmSelection() {
+        return instance == null ? -1 : instance.confirmSel;
     }
 
     /** Ist das Menü gerade offen? Dann gehört die Controller-Navigation ihm. */
@@ -249,7 +262,8 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         view.setAlpha(0f);
         view.animate().alpha(1f).setDuration(140).start();
         selected = 0;
-        quitArmed = false;
+        confirm = null;
+        confirmViews.clear();
     }
 
     private void hide() {
@@ -268,11 +282,12 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         actionViews.clear();
         stateViews.clear();
         statesMode = false;
+        confirm = null;
+        confirmViews.clear();
         if (focusBefore != null && focusBefore.isAttachedToWindow()) {
             focusBefore.requestFocus();
         }
         focusBefore = null;
-        ui.removeCallbacks(disarmQuit);
     }
 
     private void buildActions(boolean hasState) {
@@ -284,7 +299,7 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         addAction(A_SAVE, view.getContext().getString(R.string.rh_gm_save), true);
         addAction(A_LOAD, view.getContext().getString(hasState ? R.string.rh_gm_load : R.string.rh_gm_load_none), hasState);
         addAction(A_MENU, view.getContext().getString(R.string.rh_gm_retroarch), true);
-        addAction(A_QUIT, view.getContext().getString(quitArmed ? R.string.rh_gm_quit_confirm : R.string.rh_gm_quit), true);
+        addAction(A_QUIT, view.getContext().getString(R.string.rh_gm_quit), true);
         int idx = keep == null ? 0 : actions.indexOf(keep);
         select(idx < 0 || !actionViews.get(idx).isEnabled() ? 0 : idx);
     }
@@ -344,35 +359,17 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
             i += step;
         } while (i >= 0 && i < actionViews.size() && !actionViews.get(i).isEnabled());
         if (i >= 0 && i < actionViews.size()) {
-            if (quitArmed && !A_QUIT.equals(actions.get(i))) {
-                disarmQuit.run();
-            }
             select(i);
         }
     }
-
-    private final Runnable disarmQuit = new Runnable() {
-        @Override
-        public void run() {
-            if (quitArmed) {
-                quitArmed = false;
-                if (view != null) {
-                    buildActions(state.optBoolean("has_state"));
-                }
-            }
-        }
-    };
 
     private void activate() {
         if (busy || actions.isEmpty()) {
             return;
         }
         String key = actions.get(selected);
-        if (A_QUIT.equals(key) && !quitArmed) {
-            quitArmed = true;
-            buildActions(state.optBoolean("has_state"));
-            ui.removeCallbacks(disarmQuit);
-            ui.postDelayed(disarmQuit, 4000);
+        if (A_QUIT.equals(key)) {
+            showQuitConfirm();
             return;
         }
         if (A_SAVE.equals(key)) {
@@ -383,6 +380,125 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
             return;
         }
         send(key, key);
+    }
+
+    // ------------------------------------------------------------------ Spiel wirklich beenden?
+    private void showQuitConfirm() {
+        if (view == null || confirm != null) {
+            return;
+        }
+        Context c = view.getContext();
+        float d = c.getResources().getDisplayMetrics().density;
+        FrameLayout dim = new FrameLayout(c);
+        dim.setBackgroundColor(0x99000000);
+        dim.setClickable(true);
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.rh_glass);
+        card.setPadding((int) (28 * d), (int) (22 * d), (int) (28 * d), (int) (18 * d));
+
+        TextView title = new TextView(c);
+        title.setText(R.string.rh_gm_quit_title);
+        Fonts.display(title);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setTextColor(0xFFFFFFFF);
+        card.addView(title);
+
+        TextView text = new TextView(c);
+        text.setText(state.optBoolean("autosave", true) ? R.string.rh_gm_quit_autosave : R.string.rh_gm_quit_lost);
+        text.setTypeface(Fonts.text());
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        text.setTextColor(0xC2FFFFFF);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.topMargin = (int) (6 * d);
+        card.addView(text, tp);
+
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        confirmViews.clear();
+        int[] labels = {R.string.rh_gm_quit_yes, R.string.rh_gm_quit_no};
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            TextView b = new TextView(c);
+            b.setText(labels[i]);
+            b.setTypeface(Fonts.bold());
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            b.setTextColor(c.getResources().getColorStateList(R.color.rh_sel_text));
+            b.setBackgroundResource(R.drawable.rh_key_bg);
+            b.setGravity(Gravity.CENTER);
+            b.setSingleLine(true);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectConfirm(idx);
+                    chooseConfirm();
+                }
+            });
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, (int) (44 * d), 1);
+            if (i > 0) {
+                bp.leftMargin = (int) (10 * d);
+            }
+            row.addView(b, bp);
+            confirmViews.add(b);
+        }
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rp.topMargin = (int) (18 * d);
+        card.addView(row, rp);
+
+        TextView keys = new TextView(c);
+        keys.setText(R.string.rh_gm_quit_hint);
+        keys.setTypeface(Fonts.text());
+        keys.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        keys.setTextColor(c.getResources().getColor(R.color.rh_text_3));
+        LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        kp.topMargin = (int) (10 * d);
+        card.addView(keys, kp);
+
+        dim.addView(card, new FrameLayout.LayoutParams((int) (470 * d), ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
+        view.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        dim.setAlpha(0f);
+        dim.animate().alpha(1f).setDuration(120).start();
+        confirm = dim;
+        selectConfirm(0);
+    }
+
+    private void selectConfirm(int idx) {
+        confirmSel = Math.max(0, Math.min(confirmViews.size() - 1, idx));
+        for (int i = 0; i < confirmViews.size(); i++) {
+            confirmViews.get(i).setSelected(i == confirmSel);
+        }
+    }
+
+    private void chooseConfirm() {
+        if (busy || confirm == null) {
+            return;
+        }
+        if (confirmSel == 1) {
+            closeQuitConfirm();
+            return;
+        }
+        confirmViews.get(0).setText(R.string.rh_gm_quitting);
+        send(A_QUIT, A_QUIT);
+    }
+
+    private void closeQuitConfirm() {
+        if (confirm == null) {
+            return;
+        }
+        if (view != null) {
+            view.removeView(confirm);
+        }
+        confirm = null;
+        confirmViews.clear();
+        int i = actions.indexOf(A_QUIT);
+        if (i >= 0) {
+            select(i);
+        }
     }
 
     // ------------------------------------------------------------------ Spielstand wählen
@@ -526,6 +642,31 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
     }
 
     private void handleNav(String action) {
+        if (confirm != null) {
+            switch (action) {
+                case "left":
+                case "up":
+                    selectConfirm(0);
+                    break;
+                case "right":
+                case "down":
+                    selectConfirm(1);
+                    break;
+                case "a":
+                    chooseConfirm();
+                    break;
+                case "b":
+                    closeQuitConfirm();
+                    break;
+                case "home":
+                case "start":
+                    send(A_CLOSE, A_CLOSE);
+                    break;
+                default:
+                    break;
+            }
+            return;
+        }
         if (statesMode) {
             switch (action) {
                 case "left":
@@ -780,6 +921,7 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
                             return;
                         }
                         if (err != null && shownAs != null) {
+                            closeQuitConfirm();
                             setStatus(view.getContext().getString(R.string.rh_err_server));
                             return;
                         }
@@ -821,6 +963,36 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         public boolean dispatchKeyEvent(KeyEvent e) {
             boolean up = e.getAction() == KeyEvent.ACTION_UP;
             boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+            if (confirm != null) {
+                switch (e.getKeyCode()) {
+                    case KeyEvent.KEYCODE_DPAD_LEFT:
+                    case KeyEvent.KEYCODE_DPAD_UP:
+                    case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    case KeyEvent.KEYCODE_DPAD_DOWN:
+                        if (down) {
+                            int k = e.getKeyCode();
+                            selectConfirm(k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_UP ? 0 : 1);
+                        }
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:
+                    case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    case KeyEvent.KEYCODE_BUTTON_A:
+                        if (up) {
+                            chooseConfirm();
+                        }
+                        return true;
+                    case KeyEvent.KEYCODE_BACK:
+                    case KeyEvent.KEYCODE_BUTTON_B:
+                    case KeyEvent.KEYCODE_ESCAPE:
+                        if (up) {
+                            closeQuitConfirm();
+                        }
+                        return true;
+                    default:
+                        break;
+                }
+            }
             if (statesMode) {
                 switch (e.getKeyCode()) {
                     case KeyEvent.KEYCODE_DPAD_LEFT:

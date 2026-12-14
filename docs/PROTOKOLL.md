@@ -101,8 +101,11 @@ Navigation, das Spiel bekommt nichts; danach erst wieder, wenn alle Tasten losge
    Bestätigt keine App innerhalb von 3 s, läuft das Spiel weiter.
 3. Aktionen: `POST /api/tv/overlay` mit `save` (`SAVE_STATE`, Menü bleibt offen), `load`
    (`LOAD_STATE`, mit `"slot": n` dann `LOAD_STATE_SLOT n`; danach weiter), `menu` (weiter, dann
-   `MENU_TOGGLE`), `quit` (Spiel beenden), `close`.
-4. Das Ereignis enthält `states`: die letzten drei Spielstände `{"slot","time","thumb","v"}`.
+   `MENU_TOGGLE`), `quit` (Spiel beenden – die App fragt vorher „Wirklich beenden?“; der Server
+   schickt `QUIT` zweimal, weil RetroArch mit `quit_press_twice` sonst noch eine Bestätigung am
+   Controller will), `close`.
+4. Das Ereignis enthält `states`: die letzten drei Spielstände `{"slot","time","thumb","v"}`,
+   und `autosave` (ob RetroArch beim Beenden automatisch sichert – für den Text der Nachfrage).
    Vorschaubild: `GET /api/tv/overlay/states/<slot>/thumb` (RetroArch schreibt es mit
    `savestate_thumbnail_enable`).
 

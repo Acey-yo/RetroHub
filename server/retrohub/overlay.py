@@ -77,7 +77,8 @@ class Overlay:
     def snapshot(self) -> dict:
         game = self.session.snapshot().get("game") if self.open else None
         states = self.states() if self.open else []
-        return {"open": self.open, "game": game, "has_state": bool(states), "states": states}
+        autosave = bool(self.settings.get("retroarch", "autosave_state", True))
+        return {"open": self.open, "game": game, "has_state": bool(states), "states": states, "autosave": autosave}
 
     def _state_files(self) -> list[tuple[int, Path]]:
         """Spielstände des laufenden Spiels: (Slot, Datei), neueste zuerst – ohne den automatischen."""

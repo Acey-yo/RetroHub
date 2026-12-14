@@ -123,6 +123,14 @@ public class ScreenshotsTest {
         ServerLink.get().onServerEvent(LauncherActivityTest.nav("down"));
         ServerLink.get().onServerEvent(new JSONObject().put("type", "overlay_msg").put("text", "Spielstand gespeichert"));
         shot(a, "2_menue_im_spiel");
+        // Spiel beenden: Nachfrage
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("down"));
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("down"));
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("down"));
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("a"));
+        LauncherActivityTest.idle(300);
+        shot(a, "2d_wirklich_beenden");
+        ServerLink.get().onServerEvent(LauncherActivityTest.nav("b"));
         ServerLink.get().onServerEvent(LauncherActivityTest.nav("b"));
         LauncherActivityTest.waitFor(() -> GameMenu.visibleView() == null, "Menü zu");
     }
