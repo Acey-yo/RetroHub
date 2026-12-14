@@ -390,11 +390,11 @@ final class GameMenu implements NavSocket.Listener, Application.ActivityLifecycl
         Context c = view.getContext();
         float d = c.getResources().getDisplayMetrics().density;
         FrameLayout dim = new FrameLayout(c);
-        dim.setBackgroundColor(0x99000000);
+        dim.setBackgroundColor(0xB3000000);
         dim.setClickable(true);
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundResource(R.drawable.rh_glass);
+        card.setBackgroundResource(R.drawable.rh_dialog);
         card.setPadding((int) (28 * d), (int) (22 * d), (int) (28 * d), (int) (18 * d));
 
         TextView title = new TextView(c);
