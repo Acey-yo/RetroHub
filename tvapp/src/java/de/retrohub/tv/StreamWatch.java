@@ -40,6 +40,8 @@ final class StreamWatch implements NavSocket.Listener, Application.ActivityLifec
 
     /** Klasse des Streaming-Fensters; Tests setzen eine eigene. */
     static Class<? extends Activity> streamClass = Game.class;
+    /** Nur mit Verbindung zum Server eingreifen (Tests haben keine). */
+    static boolean needLink = true;
 
     private static StreamWatch instance;
 
@@ -155,7 +157,7 @@ final class StreamWatch implements NavSocket.Listener, Application.ActivityLifec
         if (!serverStreaming && endedAt >= 0) {
             long at = Math.max(endedAt + ENDED_GRACE_MS, resumedAt + START_GRACE_MS);
             if (now >= at) {
-                if (ServerLink.get().connected()) {
+                if (!needLink || ServerLink.get().connected()) {
                     close(a, null);
                     return;
                 }

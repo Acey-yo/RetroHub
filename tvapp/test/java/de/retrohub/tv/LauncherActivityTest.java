@@ -554,7 +554,7 @@ public class LauncherActivityTest {
     @Test
     public void hangingStreamIsClosed() throws Exception {
         start();
-        ServerLink.get().onSocketState(true);
+        StreamWatch.needLink = false;
         StreamWatch.streamClass = FakeStream.class;
         try {
             // läuft normal: der Server streamt -> nichts tun, auch nach langer Zeit
@@ -591,7 +591,7 @@ public class LauncherActivityTest {
             assertEquals("Die Verbindung wurde beendet.", StreamWatch.takeClosedNotice());
         } finally {
             StreamWatch.streamClass = com.limelight.Game.class;
-            ServerLink.get().onSocketState(false);
+            StreamWatch.needLink = true;
         }
     }
 
