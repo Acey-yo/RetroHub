@@ -94,6 +94,21 @@ def _obvious_number(stem: str) -> bool:
     return bool(p) and bool(re.match(r"^\s*[\[(#]?0\d{3,4}", p))
 
 
+def _same_number(stem: str, name: str) -> bool:
+    """Trägt der Name aus der gamelist dieselbe Nummer vorne wie die Datei („0428 …“)?"""
+    a, b = number_prefix(stem), number_prefix(name)
+    da, db = re.sub(r"\D", "", a or ""), re.sub(r"\D", "", b or "")
+    return bool(da) and da == db
+
+
+def gamelist_title(stem: str, name: str, numbered: bool) -> str:
+    """Name aus der gamelist ohne Sammlungsnummer: „0428 Super Mario 64“ -> „Super Mario 64“.
+    „1080 Snowboarding“ bleibt – außer in einem nummerierten Set mit derselben Nummer an der Datei."""
+    if _obvious_number(name) or (numbered and _same_number(stem, name)):
+        return strip_number_prefix(name)
+    return name
+
+
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])")
 
 
@@ -291,7 +306,7 @@ class Library:
                         title, tags = clean_title(name)
                         meta = gamelist.get(rel, GamelistEntry())
                         if meta.name:
-                            title = meta.name
+                            title = gamelist_title(f.stem, meta.name, numbered)
                         st = f.stat()
                         row = dict(id=gid, system=sys_id, path=str(f), rel=f"{folder.name}/{rel}", stem=f.stem,
                                    title=title, sort=sort_key(title), tags=", ".join(tags),
