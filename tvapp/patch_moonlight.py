@@ -115,6 +115,22 @@ androidComponents {{
         p = p.rstrip("\n") + "\n\n# RetroHub: Leanback-Raster (AndroidX)\nandroid.useAndroidX=true\n"
         props.write_text(p, encoding="utf-8")
 
+    # Fehlermeldungen im Stream an die RetroHub-Startseite melden: mit dem Controller kann man sie
+    # nicht wegdrücken (der steuert das Spiel), deshalb schließt RetroHub das Fenster nach kurzer Zeit
+    dialog = root / "app" / "src" / "main" / "java" / "com" / "limelight" / "utils" / "Dialog.java"
+    d = dialog.read_text(encoding="utf-8")
+    anchor = ("    public static void displayDialog(final Activity activity, String title, String message, "
+              "final boolean endAfterDismiss)\n    {\n")
+    if anchor not in d:
+        raise SystemExit("Dialog.displayDialog nicht gefunden")
+    d = d.replace(anchor, anchor + f"""        {MARK}: Fehlermeldung im Stream melden
+        if (endAfterDismiss && activity instanceof com.limelight.Game) {{
+            activity.sendBroadcast(new android.content.Intent("de.retrohub.tv.STREAM_ERROR")
+                    .setPackage(activity.getPackageName()).putExtra("message", message));
+        }}
+""", 1)
+    dialog.write_text(d, encoding="utf-8")
+
     rules = root / "app" / "proguard-rules.pro"
     r = rules.read_text(encoding="utf-8")
     if "de.retrohub" not in r:

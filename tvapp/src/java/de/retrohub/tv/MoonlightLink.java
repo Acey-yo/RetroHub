@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.provider.Settings;
 
 import com.limelight.binding.PlatformBinding;
@@ -239,6 +240,49 @@ final class MoonlightLink {
             throw new AppMissingException(appName);
         }
         return ServerHelper.createStartIntent(activity, app, c, b);
+    }
+
+    /**
+     * Läuft in Sunshine noch eine App, obwohl RetroHub keinen Stream mehr hat? Dann wird der vorige
+     * Stream gerade beendet oder ist hängen geblieben. Moonlight würde diese sterbende Sitzung
+     * „fortsetzen“ und schwarz im Vollbild hängen. Also warten, bis sie weg ist – notfalls beenden.
+     *
+     * @param onWait läuft, sobald klar ist, dass gewartet werden muss (Hintergrund-Thread)
+     * @return true, wenn gewartet werden musste
+     */
+    boolean ensureIdle(String host, Runnable onWait) throws IOException {
+        ComputerDetails c = refresh(host);
+        if (c.runningGameId == 0) {
+            return false;
+        }
+        onWait.run();
+        c = waitIdle(host, c, 10000);
+        if (c.runningGameId != 0 && isPaired(c)) {
+            try {
+                ComputerManagerService.ComputerManagerBinder b = binder();
+                NvHTTP http = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(c), c.httpsPort, b.getUniqueId(),
+                        c.serverCert, PlatformBinding.getCryptoProvider(activity));
+                http.quitApp();
+            } catch (IOException | XmlPullParserException e) {
+                // weiter warten – vielleicht endet sie doch noch
+            }
+            waitIdle(host, c, 6000);
+        }
+        return true;
+    }
+
+    private ComputerDetails waitIdle(String host, ComputerDetails c, long ms) throws IOException {
+        long end = SystemClock.elapsedRealtime() + ms;
+        while (c.runningGameId != 0 && SystemClock.elapsedRealtime() < end) {
+            try {
+                Thread.sleep(700);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("abgebrochen");
+            }
+            c = refresh(host);
+        }
+        return c;
     }
 
     /** Vorab koppeln, damit der erste Spielstart sofort losgeht. */

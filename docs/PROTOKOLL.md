@@ -137,10 +137,21 @@ Sitzung als Cookie `retrohub_session` (HttpOnly, 30 Tage). Passwort vergessen: `
 
 ## Fire TV wecken
 
-Schaltet sich ein Controller ein, während keine RetroHub-App verbunden ist und kein Spiel läuft,
-ruft der Server per ADB `input keyevent KEYCODE_WAKEUP`, dann `KEYCODE_HOME` (erst das löst
+Schaltet sich ein Controller ein, während keine RetroHub-App verbunden ist (auch wenn noch ein Spiel
+läuft, weil der Fire TV mitten im Spiel ausging), ruft der Server per ADB `input keyevent KEYCODE_WAKEUP`, dann `KEYCODE_HOME` (erst das löst
 HDMI-CEC „One Touch Play“ aus, sonst bleibt der Fernseher aus) und `am start -n
 de.retrohub.tv/de.retrohub.tv.LauncherActivity` auf (höchstens einmal pro Minute).
+
+## Hängender Stream
+
+Moonlight schließt sein Streaming-Fenster selbst, wenn der Stream endet. Bleibt es stehen, kommt man
+mit dem Controller nicht heraus (er steuert das Spiel, nicht den Fire TV). Die App schließt es dann
+selbst: wenn der Server 8 s lang `stream_active: false` meldet (frühestens 30 s nach dem Start) oder
+wenn Moonlight eine Fehlermeldung zeigt, die 6 s lang niemand bestätigt (Moonlight-Patch:
+Broadcast `de.retrohub.tv.STREAM_ERROR`; die Meldung erscheint danach auf der Startseite).
+Vor einem neuen Spielstart wartet die App, bis Sunshine den vorigen Stream ganz beendet hat
+(`currentgame` = 0, notfalls `/cancel`), und meldet den Spielwunsch dann erneut an. Ein
+`/api/stream/stop` nach dem Ende (Sunshines „undo“) lässt einen neuen Spielwunsch stehen.
 
 ## Controller-Verwaltung (HTTP)
 

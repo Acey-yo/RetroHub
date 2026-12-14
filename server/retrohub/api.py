@@ -201,9 +201,9 @@ def _on_controller_status(status: dict) -> dict:
         asyncio.create_task(inputlink.set_profiles(registry.profiles()))
     items = registry.list()
     connected = {c["bt_addr"] for c in items if c["connected"]}
-    # Controller eingeschaltet, keine App offen -> Fire TV wecken (nicht beim Start des Servers)
-    if _connected_before is not None and connected - _connected_before and _tv_clients == 0 \
-            and session.state != "playing":
+    # Controller eingeschaltet, keine App offen -> Fire TV wecken (nicht beim Start des Servers).
+    # Auch wenn noch ein Spiel läuft: dann wurde der Fire TV mitten im Spiel ausgeschaltet.
+    if _connected_before is not None and connected - _connected_before and _tv_clients == 0:
         asyncio.create_task(wake.wake("Controller eingeschaltet"))
     _connected_before = connected if status.get("online") else _connected_before
     try:

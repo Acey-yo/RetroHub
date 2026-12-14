@@ -174,6 +174,7 @@ public class LauncherActivity extends Activity
         moonlight.bind();
         ServerLink.get().addListener(this);
         GameMenu.install(getApplication());
+        StreamWatch.install(getApplication());
         cacheGlRenderer();
 
         if (Prefs.server(this) == null) {
@@ -192,6 +193,10 @@ public class LauncherActivity extends Activity
             streamStarted = false;
             launching = false;
             hideLaunch();
+        }
+        String hung = StreamWatch.takeClosedNotice();
+        if (hung != null) {
+            showStreamClosed(hung);
         }
         if (Prefs.server(this) != null) {
             holdLink(true);
@@ -1540,7 +1545,21 @@ public class LauncherActivity extends Activity
             @Override
             public void run() {
                 try {
-                    JSONObject r = Api.post("/api/launch", new JSONObject().put("game_id", g.id).put("mode", "app"), 15000);
+                    JSONObject req = new JSONObject().put("game_id", g.id).put("mode", "app");
+                    JSONObject r = Api.post("/api/launch", req, 15000);
+                    if ("start_stream".equals(r.optString("action"))) {
+                        // Der vorige Stream muss in Sunshine erst ganz zu Ende sein. Beim Beenden
+                        // räumt er auf und vergisst dabei den Spielwunsch – danach also neu anmelden.
+                        boolean waited = moonlight.ensureIdle(host, new Runnable() {
+                            @Override
+                            public void run() {
+                                setLaunchStatus(token, getString(R.string.rh_launch_previous));
+                            }
+                        });
+                        if (waited) {
+                            r = Api.post("/api/launch", req, 15000);
+                        }
+                    }
                     JSONObject ml = r.optJSONObject("moonlight");
                     String appName = ml != null ? ml.optString("app_name", "RetroHub") : "RetroHub";
                     setLaunchStatus(token, getString(R.string.rh_launch_connecting));
@@ -2024,6 +2043,22 @@ public class LauncherActivity extends Activity
             toast.animate().alpha(0f).setDuration(250).start();
         }
     };
+
+    /** RetroHub hat ein hängendes Streaming-Fenster geschlossen. */
+    private void showStreamClosed(String moonlightError) {
+        if (moonlightError.isEmpty()) {
+            showToast(getString(R.string.rh_stream_hung));
+            return;
+        }
+        showMessage(MSG_ERROR, getString(R.string.rh_stream_lost), moonlightError, null, false);
+        addMessageButton(getString(R.string.rh_close), new Runnable() {
+            @Override
+            public void run() {
+                hideMessage();
+            }
+        });
+        focusFirstOverlayButton();
+    }
 
     private void showToast(String text) {
         if (text == null || text.isEmpty()) {

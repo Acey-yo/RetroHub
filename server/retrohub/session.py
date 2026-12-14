@@ -201,9 +201,12 @@ class SessionManager:
     async def stream_stop(self, reason: str = "") -> dict:
         log.info("Stream wird beendet (%s)", reason or "angefordert")
         async with self._lock:
+            if self.stream_active:
+                self.pending = None
+            # Sonst ist der Stream schon zu Ende und das ist nur Sunshines Aufräumen danach
+            # („undo“). Ein Spielwunsch, den die TV-App inzwischen abgegeben hat, bleibt dann stehen.
             self.stream_active = False
             self.stream_since = None
-            self.pending = None
         await self.stop_game()
         if self.launcher:
             await self.launcher.stop()
