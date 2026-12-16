@@ -594,14 +594,14 @@ public class LauncherActivityTest {
     public void slowStreamStartIsGivenTime() throws Exception {
         watchStreams();
         try {
-            // Start: Server streamt noch nicht -> die ersten 30 s abwarten, dann schließen
-            ServerLink.get().onServerEvent(streaming(false));
-            long t0 = android.os.SystemClock.uptimeMillis();
+            // Start: Server streamt noch nicht -> die ersten 30 s abwarten, dann schließen.
+            // Fenster erst aufbauen (dabei springt Robolectrics Uhr), dann „kommt es nach vorn“.
+            ServerLink.get().onServerEvent(streaming(true));
             FakeStream s = Robolectric.buildActivity(FakeStream.class).setup().get();
-            long t1 = android.os.SystemClock.uptimeMillis();
+            StreamWatch.resumedForTest(s);
+            ServerLink.get().onServerEvent(streaming(false));
             idle(20000);
-            assertFalse("t0=" + t0 + " t1=" + t1 + " t2=" + android.os.SystemClock.uptimeMillis() + " "
-                    + StreamWatch.lastResume + " " + StreamWatch.lastClose, s.isFinishing());
+            assertFalse(StreamWatch.lastClose, s.isFinishing());
             idle(11000);
             assertTrue(s.isFinishing());
         } finally {

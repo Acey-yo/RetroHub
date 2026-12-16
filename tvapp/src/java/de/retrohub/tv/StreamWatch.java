@@ -117,6 +117,13 @@ final class StreamWatch implements NavSocket.Listener, Application.ActivityLifec
         return e == null ? "" : e;
     }
 
+    /** Für Tests: so tun, als käme das Fenster gerade nach vorn (Robolectric verstellt beim Aufbau die Uhr). */
+    static void resumedForTest(Activity a) {
+        if (instance != null) {
+            instance.onActivityResumed(a);
+        }
+    }
+
     /** Für Tests: Zustand vergessen (die Klasse lebt über Tests hinweg). */
     static void resetForTest() {
         if (instance != null) {
@@ -186,7 +193,6 @@ final class StreamWatch implements NavSocket.Listener, Application.ActivityLifec
 
     /** Für Tests und Fehlersuche: warum zuletzt geschlossen wurde. */
     static String lastClose = "";
-    static String lastResume = "";
 
     private void close(Activity a, String error) {
         lastClose = "now=" + SystemClock.uptimeMillis() + " resumedAt=" + resumedAt + " endedAt=" + endedAt
@@ -201,7 +207,6 @@ final class StreamWatch implements NavSocket.Listener, Application.ActivityLifec
     // ------------------------------------------------------------------ Lebenszyklus
     @Override
     public void onActivityResumed(Activity a) {
-        lastResume = a.getClass().getSimpleName() + "@" + SystemClock.uptimeMillis();
         if (streamClass.isInstance(a)) {
             stream = a;
             resumedAt = SystemClock.uptimeMillis();
