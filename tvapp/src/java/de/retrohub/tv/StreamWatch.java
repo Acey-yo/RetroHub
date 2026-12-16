@@ -117,6 +117,20 @@ final class StreamWatch implements NavSocket.Listener, Application.ActivityLifec
         return e == null ? "" : e;
     }
 
+    /** Für Tests: Zustand vergessen (die Klasse lebt über Tests hinweg). */
+    static void resetForTest() {
+        if (instance != null) {
+            instance.ui.removeCallbacks(instance.check);
+            instance.stream = null;
+            instance.serverStreaming = false;
+            instance.endedAt = -1;
+            instance.errorAt = -1;
+            instance.errorText = null;
+            instance.closedNotice = false;
+            instance.closedError = null;
+        }
+    }
+
     // ------------------------------------------------------------------ Server
     @Override
     public void onServerEvent(JSONObject ev) {

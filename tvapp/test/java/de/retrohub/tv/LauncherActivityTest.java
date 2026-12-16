@@ -551,47 +551,77 @@ public class LauncherActivityTest {
     public static class FakeStream extends android.app.Activity {
     }
 
-    @Test
-    public void hangingStreamIsClosed() throws Exception {
+    private void watchStreams() throws InterruptedException {
         start();
+        StreamWatch.resetForTest();
         StreamWatch.needLink = false;
         StreamWatch.streamClass = FakeStream.class;
+    }
+
+    private static void unwatchStreams() {
+        StreamWatch.streamClass = com.limelight.Game.class;
+        StreamWatch.needLink = true;
+        StreamWatch.resetForTest();
+    }
+
+    private static JSONObject streaming(boolean on) throws Exception {
+        return new JSONObject().put("type", "session").put("stream_active", on);
+    }
+
+    @Test
+    public void hangingStreamIsClosedAfterServerEnd() throws Exception {
+        watchStreams();
         try {
             // läuft normal: der Server streamt -> nichts tun, auch nach langer Zeit
-            ServerLink.get().onServerEvent(new JSONObject().put("type", "session").put("stream_active", true));
+            ServerLink.get().onServerEvent(streaming(true));
             FakeStream s = Robolectric.buildActivity(FakeStream.class).setup().get();
             idle(40000);
             assertFalse(s.isFinishing());
             // Server meldet das Ende, Moonlight bleibt stehen -> nach 8 s schließen
-            ServerLink.get().onServerEvent(new JSONObject().put("type", "session").put("stream_active", false));
+            ServerLink.get().onServerEvent(streaming(false));
             idle(5000);
             assertFalse(s.isFinishing());
             idle(4000);
             assertTrue(s.isFinishing());
             assertEquals("", StreamWatch.takeClosedNotice());
             assertNull(StreamWatch.takeClosedNotice());
+        } finally {
+            unwatchStreams();
+        }
+    }
 
-            // Start: Server streamt noch nicht -> die ersten 30 s abwarten
-            FakeStream s2 = Robolectric.buildActivity(FakeStream.class).setup().get();
+    @Test
+    public void slowStreamStartIsGivenTime() throws Exception {
+        watchStreams();
+        try {
+            // Start: Server streamt noch nicht -> die ersten 30 s abwarten, dann schließen
+            ServerLink.get().onServerEvent(streaming(false));
+            FakeStream s = Robolectric.buildActivity(FakeStream.class).setup().get();
             idle(20000);
-            assertFalse(s2.isFinishing());
+            assertFalse(s.isFinishing());
             idle(11000);
-            assertTrue(s2.isFinishing());
-            StreamWatch.takeClosedNotice();
+            assertTrue(s.isFinishing());
+        } finally {
+            unwatchStreams();
+        }
+    }
 
+    @Test
+    public void streamErrorIsClosedAndShown() throws Exception {
+        watchStreams();
+        try {
             // Moonlight zeigt eine Fehlermeldung, niemand drückt OK -> nach 6 s schließen, Text weitergeben
-            ServerLink.get().onServerEvent(new JSONObject().put("type", "session").put("stream_active", true));
-            FakeStream s3 = Robolectric.buildActivity(FakeStream.class).setup().get();
-            s3.sendBroadcast(new android.content.Intent(StreamWatch.ACTION_ERROR).setPackage(s3.getPackageName())
+            ServerLink.get().onServerEvent(streaming(true));
+            FakeStream s = Robolectric.buildActivity(FakeStream.class).setup().get();
+            s.sendBroadcast(new android.content.Intent(StreamWatch.ACTION_ERROR).setPackage(s.getPackageName())
                     .putExtra("message", "Die Verbindung wurde beendet."));
             idle(3000);
-            assertFalse(s3.isFinishing());
+            assertFalse(s.isFinishing());
             idle(3500);
-            assertTrue(s3.isFinishing());
+            assertTrue(s.isFinishing());
             assertEquals("Die Verbindung wurde beendet.", StreamWatch.takeClosedNotice());
         } finally {
-            StreamWatch.streamClass = com.limelight.Game.class;
-            StreamWatch.needLink = true;
+            unwatchStreams();
         }
     }
 
