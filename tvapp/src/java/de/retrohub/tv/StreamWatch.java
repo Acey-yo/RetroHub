@@ -184,8 +184,14 @@ final class StreamWatch implements NavSocket.Listener, Application.ActivityLifec
         }
     }
 
+    /** Für Tests und Fehlersuche: warum zuletzt geschlossen wurde. */
+    static String lastClose = "";
+    static String lastResume = "";
+
     private void close(Activity a, String error) {
-        Log.w(TAG, "Streaming-Fenster hängt – wird geschlossen" + (error != null ? " (Fehlermeldung)" : ""));
+        lastClose = "now=" + SystemClock.uptimeMillis() + " resumedAt=" + resumedAt + " endedAt=" + endedAt
+                + " errorAt=" + errorAt + " streaming=" + serverStreaming + " error=" + (error != null);
+        Log.w(TAG, "Streaming-Fenster hängt – wird geschlossen (" + lastClose + ")");
         closedNotice = true;
         closedError = error;
         errorAt = -1;
@@ -195,6 +201,7 @@ final class StreamWatch implements NavSocket.Listener, Application.ActivityLifec
     // ------------------------------------------------------------------ Lebenszyklus
     @Override
     public void onActivityResumed(Activity a) {
+        lastResume = a.getClass().getSimpleName() + "@" + SystemClock.uptimeMillis();
         if (streamClass.isInstance(a)) {
             stream = a;
             resumedAt = SystemClock.uptimeMillis();
