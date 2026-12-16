@@ -66,13 +66,27 @@ jobs:
       - uses: actions/checkout@v4
       - name: Bluepad32 holen und BTstack einbinden
         run: ./firmware/setup.sh
-      - name: Firmware bauen
-        uses: espressif/esp-idf-ci-action@v1
+      # ESP-IDF direkt installieren statt per Docker-Image: Docker Hub lehnt anonyme Abrufe
+      # immer wieder ab (429 / „authentication required“). Zwischengespeichert ist es schnell.
+      - name: ESP-IDF aus dem Zwischenspeicher
+        uses: actions/cache@v4
         with:
-          esp_idf_version: v5.4.2
-          target: esp32
-          path: firmware
-          command: ./ci-build.sh ${{ matrix.board }}
+          path: |
+            ~/esp-idf
+            ~/.espressif
+          key: esp-idf-v5.4.2-esp32-${{ runner.os }}
+      - name: ESP-IDF installieren
+        run: |
+          if [ ! -f ~/esp-idf/export.sh ]; then
+            git clone --depth 1 --branch v5.4.2 --recursive --shallow-submodules \
+              https://github.com/espressif/esp-idf ~/esp-idf
+          fi
+          ~/esp-idf/install.sh esp32
+      - name: Firmware bauen
+        run: |
+          . ~/esp-idf/export.sh
+          cd firmware
+          ./ci-build.sh ${{ matrix.board }}
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ matrix.board }}
