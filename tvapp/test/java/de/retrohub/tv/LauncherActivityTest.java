@@ -598,8 +598,10 @@ public class LauncherActivityTest {
             ServerLink.get().onServerEvent(streaming(false));
             long t0 = android.os.SystemClock.uptimeMillis();
             FakeStream s = Robolectric.buildActivity(FakeStream.class).setup().get();
+            long t1 = android.os.SystemClock.uptimeMillis();
             idle(20000);
-            assertFalse("t0=" + t0 + " " + StreamWatch.lastResume + " " + StreamWatch.lastClose, s.isFinishing());
+            assertFalse("t0=" + t0 + " t1=" + t1 + " t2=" + android.os.SystemClock.uptimeMillis() + " "
+                    + StreamWatch.lastResume + " " + StreamWatch.lastClose, s.isFinishing());
             idle(11000);
             assertTrue(s.isFinishing());
         } finally {
