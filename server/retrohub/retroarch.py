@@ -1,6 +1,9 @@
 """RetroArch-Konfiguration erzeugen und Startbefehl bauen."""
 from __future__ import annotations
 
+import json
+import os
+import re
 import shutil
 from pathlib import Path
 
@@ -11,6 +14,22 @@ RA_DIR = DATA_DIR / "retroarch"
 BASE_CFG = RA_DIR / "retroarch.cfg"
 LAUNCH_CFG = RA_DIR / "launch.cfg"
 AUTOCONFIG_SRC = APP_DIR / "deploy" / "retroarch" / "autoconfig"
+# Kernoptionen und Overrides je Kern (RetroArchs „config“-Ordner)
+CORE_CFG_DIR = RA_DIR / "config"
+CORE_DEFAULTS_MARK = RA_DIR / "core-defaults.json"
+
+# RetroHub-Vorgaben für Kernoptionen: Schlüssel -> (unser Wert, Vorgabe des Kerns). Jede wird genau
+# einmal gesetzt, und nur, wo noch die Vorgabe des Kerns steht. Was jemand danach im
+# RetroArch-Menü ändert, bleibt.
+CORE_DEFAULTS = {
+    "SwanStation": {
+        # dreifache Auflösung: deutlich schärfer auf dem Fernseher, auf dem t740 noch flüssig
+        "swanstation_GPU_ResolutionScale": ("3", "1"),
+        # PGXP: weniger wackelnde Polygone und verzerrte Texturen (Culling und Texturen folgen)
+        "swanstation_GPU_PGXPEnable": ("true", "false"),
+    },
+}
+_OPT_LINE = re.compile(r'^\s*([^=\s]+)\s*=\s*"(.*)"\s*$')
 
 # Leichte Systeme, bei denen Run-Ahead praktisch gratis Latenz spart
 RUNAHEAD_SYSTEMS = {"nes", "snes", "gb", "gbc", "gba", "mastersystem", "megadrive", "gamegear",
@@ -53,6 +72,62 @@ def installed_cores(settings) -> set[str]:
     if not d.is_dir():
         return set()
     return {p.name[: -len("_libretro.so")] for p in d.glob("*_libretro.so")}
+
+
+def _legacy_core_config_dir() -> Path:
+    """Wo RetroArch Kernoptionen bisher abgelegt hat (Vorgabe ohne rgui_config_directory)."""
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "retroarch" / "config"
+
+
+def _read_opt(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        for line in path.read_text("utf-8").splitlines():
+            m = _OPT_LINE.match(line)
+            if m:
+                out[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return out
+
+
+def apply_core_defaults() -> None:
+    """RetroHub-Vorgaben in die .opt-Dateien der Kerne schreiben (siehe CORE_DEFAULTS)."""
+    try:
+        applied = json.loads(CORE_DEFAULTS_MARK.read_text("utf-8"))
+    except (OSError, ValueError):
+        applied = {}
+    for lib, opts in CORE_DEFAULTS.items():
+        path = CORE_CFG_DIR / lib / f"{lib}.opt"
+        values = _read_opt(path)
+        done = set(applied.get(lib, []))
+        dirty = False
+        for key, (ours, core_default) in opts.items():
+            if key in done:
+                continue
+            if values.get(key, core_default) == core_default:
+                values[key] = ours
+                dirty = True
+            done.add(key)
+        if dirty:
+            _write_cfg(path, values)
+        applied[lib] = sorted(done)
+    CORE_DEFAULTS_MARK.parent.mkdir(parents=True, exist_ok=True)
+    CORE_DEFAULTS_MARK.write_text(json.dumps(applied, indent=1), "utf-8")
+
+
+def _prepare_core_config() -> None:
+    # Einmal umziehen: bisher lagen Kernoptionen im Home-Verzeichnis, jetzt bei RetroHub
+    if not CORE_CFG_DIR.exists():
+        old = _legacy_core_config_dir()
+        if old.is_dir():
+            try:
+                shutil.copytree(old, CORE_CFG_DIR)
+            except OSError:
+                pass
+        CORE_CFG_DIR.mkdir(parents=True, exist_ok=True)
+    apply_core_defaults()
 
 
 def write_base_config(settings) -> Path:
@@ -145,8 +220,10 @@ def write_base_config(settings) -> Path:
     else:
         values["video_aspect_ratio_auto"] = False
         values["aspect_ratio_index"] = str(ASPECT_INDEX.get(aspect, 0))
+    values["rgui_config_directory"] = str(CORE_CFG_DIR)
     for d in ("saves", "states", "screenshots"):
         (saves / d).mkdir(parents=True, exist_ok=True)
+    _prepare_core_config()
     _write_cfg(BASE_CFG, values)
     return BASE_CFG
 

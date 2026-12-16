@@ -91,8 +91,11 @@ Hast du schon ES-DE-Medien (Cover, Screenshots) und Gamelists, kopiere sie in `m
 übernimmt Cover, Namen und Beschreibungen. Fehlende Cover
 lädt *Bibliothek → Fehlende Cover laden* von libretro-thumbnails.
 
-BIOS-Dateien (z. B. `scph5501.bin` für PS1) nach `/srv/retrohub/bios/`. PCSX ReARMed (Standard für
-PS1) läuft auch ohne.
+BIOS-Dateien (z. B. `scph5501.bin` für PS1) nach `/srv/retrohub/bios/` – Dateinamen klein
+geschrieben, Linux unterscheidet. PCSX ReARMed (Standard für PS1) läuft auch ohne. Mit BIOS lohnt
+SwanStation: RetroHub stellt dafür einmalig 3-fache Auflösung und PGXP (weniger wackelnde Polygone)
+ein; im RetroArch-Menü änderbar, das bleibt dann. Kernoptionen liegen unter
+`/var/lib/retrohub/retroarch/config`.
 
 ### 3. RetroHub-App auf den Fire TV
 

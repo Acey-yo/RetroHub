@@ -94,7 +94,7 @@ SYSTEMS: tuple[System, ...] = (
         id="psx", name="PlayStation", short="PS1", maker="Sony", year=1994,
         folders=("psx", "ps1", "playstation"), extensions=(".m3u", ".cue", ".chd", ".pbp", ".iso", ".img", ".ccd"),
         cores=(Core("pcsx_rearmed", "PCSX ReARMed", "läuft auch ohne BIOS"),
-               Core("swanstation", "SwanStation", "Hochskalierung, braucht BIOS"),
+               Core("swanstation", "SwanStation", "3-fache Auflösung, braucht BIOS"),
                Core("mednafen_psx_hw", "Beetle PSX HW", "sehr genau, braucht BIOS")),
         thumbs="Sony_-_PlayStation", colors=("#5f6b7a", "#1c2129"), multi_disc=True, order=50,
         bios=(Bios("scph5501.bin", False, "USA – empfohlen"), Bios("scph5502.bin", False, "Europa"),
