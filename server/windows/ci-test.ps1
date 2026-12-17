@@ -184,7 +184,18 @@ if ($game) {
     Start-Sleep 4
     $s = Invoke-RestMethod "$api/api/session"
     Check "Spiel beendet" ($s.state -ne "playing") "($($s.state))"
-    Tail "$root\data\logs\retroarch.log" 25
+    # Controller am PC: RetroArch soll den SDL-Treiber nutzen (gleiche Belegung für alle Controller)
+    $sdl = Get-ChildItem "$root\data\retroarch-app" -Filter "SDL*.dll" -ErrorAction SilentlyContinue
+    Write-Host "  SDL-Dateien bei RetroArch: $(($sdl | ForEach-Object Name) -join ', ')"
+    $cfgLine = Select-String -Path "$root\data\retroarch\retroarch.cfg" -Pattern '^input_joypad_driver' -ErrorAction SilentlyContinue
+    Write-Host "  $cfgLine"
+    $ralog = "$root\data\logs\retroarch\retroarch.log"
+    $joy = Select-String -Path $ralog -Pattern 'joypad driver|Joypad' -ErrorAction SilentlyContinue | Select-Object -First 6
+    $joy | ForEach-Object { Write-Host "  $($_.Line)" }
+    $fallback = Select-String -Path $ralog -Pattern "Couldn't find any joypad driver" -ErrorAction SilentlyContinue
+    Check "RetroArch kennt den gewählten Controller-Treiber" (-not $fallback) "$($fallback.Line)"
+    Check "RetroArch-Protokoll vorhanden" (Test-Path $ralog) -Soft
+    Tail $ralog 25
 }
 
 # ------------------------------------------------------------------ 'RetroHub spielen' (ohne Fenster)

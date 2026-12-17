@@ -1055,6 +1055,8 @@ LOG_SOURCES = {
 
 def _log_file(source: str) -> Path | None:
     """Logs, die als Datei vorliegen (RetroArch, Launcher; unter Windows alle)."""
+    if source == "retroarch" and plat.WINDOWS:
+        return DATA_DIR / "logs" / "retroarch" / "retroarch.log"  # schreibt RetroArch selbst
     if source in ("retroarch", "launcher"):
         return DATA_DIR / "logs" / f"{source}.log"
     if plat.WINDOWS:

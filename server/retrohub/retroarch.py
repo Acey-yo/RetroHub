@@ -41,9 +41,43 @@ HANDHELDS = {"gb", "gbc", "gba", "gamegear", "nds", "psp"}
 BTN_UDEV = {"a": 0, "b": 1, "x": 2, "y": 3, "l1": 4, "r1": 5, "select": 6, "start": 7, "guide": 8, "l3": 9, "r3": 10}
 # Unter Windows (XInput, virtuelle Xbox-360-Pads über ViGEmBus): Start und Back sind vertauscht
 BTN_XINPUT = {"a": 0, "b": 1, "x": 2, "y": 3, "l1": 4, "r1": 5, "start": 6, "select": 7, "l3": 8, "r3": 9, "guide": 10}
+# Windows mit SDL2/SDL3 (Gamepad-API): Xbox-, PlayStation-, Switch-Pro- und 8BitDo-Controller am PC
+# melden genau wie die virtuellen ESP32-Pads dieselbe Tastenbelegung (Steuerkreuz = Tasten 11–14)
+BTN_SDL = {"a": 0, "b": 1, "x": 2, "y": 3, "select": 4, "guide": 5, "start": 6, "l3": 7, "r3": 8, "l1": 9, "r1": 10}
+SDL_BINDS = {
+    "b_btn": "0", "a_btn": "1", "y_btn": "2", "x_btn": "3", "select_btn": "4", "start_btn": "6",
+    "l3_btn": "7", "r3_btn": "8", "l_btn": "9", "r_btn": "10",
+    "up_btn": "11", "down_btn": "12", "left_btn": "13", "right_btn": "14",
+    "l2_axis": "+4", "r2_axis": "+5",
+    "l_x_plus_axis": "+0", "l_x_minus_axis": "-0", "l_y_plus_axis": "+1", "l_y_minus_axis": "-1",
+    "r_x_plus_axis": "+2", "r_x_minus_axis": "-2", "r_y_plus_axis": "+3", "r_y_minus_axis": "-3",
+}
 BTN = BTN_XINPUT if plat.WINDOWS else BTN_UDEV
 # Achsen der Schultertasten: LT = Zurückspulen, RT = Vorspulen
 AXIS_LT, AXIS_RT = ("+4", "+5") if plat.WINDOWS else ("+2", "+5")
+
+
+def joypad_driver() -> str:
+    """Linux: udev. Windows: SDL, wenn RetroArch damit gebaut ist (SDL-DLL liegt bei), sonst XInput."""
+    if not plat.WINDOWS:
+        return "udev"
+    exe = find_retroarch()
+    if exe:
+        folder = Path(exe).parent
+        if plat.is_file(folder / "SDL3.dll"):
+            return "sdl3"
+        if plat.is_file(folder / "SDL2.dll"):
+            return "sdl2"
+    return "xinput"
+
+
+def button_layout(driver: str) -> tuple[dict, str, str]:
+    """Tastennummern für die Hotkeys und Achsen von LT/RT je nach Joypad-Treiber."""
+    if driver in ("sdl2", "sdl3"):
+        return BTN_SDL, "+4", "+5"
+    if driver == "xinput":
+        return BTN_XINPUT, "+4", "+5"
+    return BTN_UDEV, "+2", "+5"
 
 # Windows: Profil für die virtuellen Pads (XInput meldet sie als „XInput Controller“ 045E:028E)
 XINPUT_PROFILE = {
@@ -171,14 +205,16 @@ def write_base_config(settings) -> Path:
     saves = Path(paths["saves"])
     autoconf = RA_DIR / "autoconfig"
     autoconf.mkdir(parents=True, exist_ok=True)
-    if plat.WINDOWS:
+    joypad = joypad_driver()
+    btn, axis_lt, axis_rt = button_layout(joypad)
+    if joypad == "xinput":
         _write_cfg(autoconf / "RetroHub XInput.cfg", XINPUT_PROFILE)
         _write_cfg(autoconf / "xinput" / "RetroHub XInput.cfg", XINPUT_PROFILE)
-    elif AUTOCONFIG_SRC.is_dir():
+    elif not plat.WINDOWS and AUTOCONFIG_SRC.is_dir():
         for f in AUTOCONFIG_SRC.glob("*.cfg"):
             shutil.copy2(f, autoconf / f.name)
 
-    hk = BTN["guide"] if ra.get("hotkey_enable") == "guide" else BTN["select"]
+    hk = btn["guide"] if ra.get("hotkey_enable") == "guide" else btn["select"]
     assets = resource_dir("assets")
     video = ra.get("video_driver")
     if video not in ("glcore", "d3d11") or (video == "d3d11" and not plat.WINDOWS):
@@ -207,17 +243,18 @@ def write_base_config(settings) -> Path:
         "audio_latency": int(ra.get("audio_latency", 64)),
         # Eingabe
         "input_driver": "dinput" if plat.WINDOWS else "wayland",
-        "input_joypad_driver": "xinput" if plat.WINDOWS else "udev",
+        "input_joypad_driver": joypad,
         "joypad_autoconfig_dir": str(autoconf),
-        "input_autodetect_enable": True,
+        # SDL: feste Belegung für alle Spieler (unten) statt Profilen je Controller
+        "input_autodetect_enable": joypad not in ("sdl2", "sdl3"),
         "input_max_users": "4",
         "input_enable_hotkey_btn": str(hk),
-        "input_exit_emulator_btn": str(BTN["start"]),
-        "input_menu_toggle_btn": str(BTN["x"]),
-        "input_save_state_btn": str(BTN["r1"]),
-        "input_load_state_btn": str(BTN["l1"]),
-        "input_hold_fast_forward_axis": AXIS_RT,
-        "input_rewind_axis": AXIS_LT,
+        "input_exit_emulator_btn": str(btn["start"]),
+        "input_menu_toggle_btn": str(btn["x"]),
+        "input_save_state_btn": str(btn["r1"]),
+        "input_load_state_btn": str(btn["l1"]),
+        "input_hold_fast_forward_axis": axis_rt,
+        "input_rewind_axis": axis_lt,
         "input_menu_toggle_gamepad_combo": "0",
         "quit_press_twice": True,
         "pause_nonactive": False,
@@ -262,6 +299,15 @@ def write_base_config(settings) -> Path:
         values["video_aspect_ratio_auto"] = False
         values["aspect_ratio_index"] = str(ASPECT_INDEX.get(aspect, 0))
     values["rgui_config_directory"] = str(CORE_CFG_DIR)
+    if joypad in ("sdl2", "sdl3"):
+        for n in range(1, 5):
+            values.update({f"input_player{n}_{k}": v for k, v in SDL_BINDS.items()})
+    if plat.WINDOWS:
+        # Unter Windows schreibt RetroArch nichts auf die Konsole – eigenes Protokoll für die Fehlersuche
+        log_dir = DATA_DIR / "logs" / "retroarch"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        values.update({"log_to_file": True, "log_to_file_timestamp": False, "log_dir": str(log_dir),
+                       "log_verbosity": True, "frontend_log_level": "1"})
     for d in ("saves", "states", "screenshots"):
         (saves / d).mkdir(parents=True, exist_ok=True)
     _prepare_core_config()

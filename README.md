@@ -168,6 +168,11 @@ mit Controller, Tastatur oder Maus. Läuft der Server auf demselben PC, startet 
 kommt es per Moonlight (wird mitinstalliert) vom Server, und beim ersten Mal koppelt sich Moonlight
 von selbst mit Sunshine. Den Server sucht RetroHub im Heimnetz; über das Menü kannst du ihn wechseln.
 
+Controller, die direkt am PC hängen (Xbox, PlayStation, Switch Pro, 8BitDo – per USB oder Bluetooth),
+gehen in der Oberfläche und in den Spielen genauso wie die am ESP32-Empfänger: RetroArch nutzt unter
+Windows SDL, dadurch haben alle Controller dieselbe Belegung und dieselben Tastenkombinationen. Kommt
+das Spiel per Stream von einem anderen Server, reicht Moonlight die Controller dorthin weiter.
+
 Startmenü außerdem: *RetroHub aktualisieren* (lädt den neuesten Installer, sonst RetroArch und Cores
 neu), *RetroHub-Passwort zurücksetzen*, *Spieleordner*. Deinstallieren lässt den Spieleordner stehen.
 
