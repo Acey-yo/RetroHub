@@ -43,8 +43,14 @@ def main():
         i = args.index("--system")
         system = args[i + 1] if i + 1 < len(args) else None
 
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(sig, stop)
+    # Windows kennt kein SIGHUP; Sunshine beendet die App dort hart und ruft danach --stop auf
+    for name in ("SIGTERM", "SIGINT", "SIGHUP", "SIGBREAK"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, stop)
+            except (OSError, ValueError):
+                pass
 
     # Backend kann direkt nach dem Booten noch starten
     for attempt in range(20):

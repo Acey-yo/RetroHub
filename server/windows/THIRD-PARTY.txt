@@ -1,0 +1,19 @@
+RetroHub für Windows – enthaltene und nachgeladene Fremdsoftware
+================================================================
+
+Im Installer enthalten
+  Python 3.12 (eingebettet)      PSF License              https://www.python.org/
+  FastAPI, Starlette, Pydantic   MIT                      https://github.com/fastapi/fastapi
+  Uvicorn, httptools, websockets BSD-3-Clause / BSD       https://github.com/encode/uvicorn
+  HTTPX, httpcore                BSD-3-Clause             https://github.com/encode/httpx
+  Pillow                         MIT-CMU (HPND)           https://python-pillow.org/
+  paho-mqtt                      EPL-2.0 / EDL-1.0        https://github.com/eclipse/paho.mqtt.python
+  pystray                        LGPL-3.0                 https://github.com/moses-palmer/pystray
+  vgamepad (mit ViGEmClient)     MIT                      https://github.com/yannbouteiller/vgamepad
+  7zr.exe (7-Zip)                LGPL-2.1                 https://www.7-zip.org/
+
+Bei der Einrichtung aus dem Internet geladen (nicht Teil des Installers)
+  ViGEmBus-Treiber               BSD-3-Clause             https://github.com/nefarius/ViGEmBus
+  Sunshine                       GPL-3.0                  https://github.com/LizardByte/Sunshine
+  RetroArch und Cores            GPL-3.0 und andere       https://www.libretro.com/
+  Android Platform Tools (ADB)   Android SDK License      https://developer.android.com/tools/releases/platform-tools

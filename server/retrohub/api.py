@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, retroarch
+from . import __version__, plat, retroarch
 from .auth import COOKIE, SESSION_DAYS, Auth
 from .config import DATA_DIR, WEB_DIR, Settings
 from .controllers import ControllerRegistry, PairingWindow, norm_addr, registry_path
@@ -378,7 +378,7 @@ async def info():
         "admin_protected": bool(ADMIN_TOKEN) or auth.has_password(), "hostname": socket.gethostname(),
         "short_port": _short_port is not None,
         "sunshine_port": 47989, "auto_pair": bool(settings.get("stream", "auto_pair")),
-        "session": session.snapshot(),
+        "session": session.snapshot(), "platform": "windows" if plat.WINDOWS else "linux",
     }
 
 
@@ -710,9 +710,16 @@ async def cover_pick(gid: str, body: CoverPickBody):
 @app.get("/api/share", dependencies=admin)
 async def share(request: Request):
     """Netzwerkordner (SMB) zum Kopieren von ROMs, BIOS und ES-DE-Medien."""
-    pw = os.environ.get("RETROHUB_SMB_PASSWORD", "")
     host = request.url.hostname or socket.gethostname()
-    return {"enabled": bool(pw), "windows": f"\\\\{host}\\retrohub", "smb": f"smb://{host}/retrohub",
+    if plat.WINDOWS:
+        # Windows: Ordner liegt auf diesem PC; freigegeben nur, wenn im Installer gewählt
+        name = os.environ.get("RETROHUB_SMB_SHARE", "")
+        return {"enabled": bool(name), "platform": "windows", "local": str(plat.root_dir()),
+                "windows": f"\\\\{socket.gethostname()}\\{name}", "smb": f"smb://{host}/{name}",
+                "user": "", "password": ""}
+    pw = os.environ.get("RETROHUB_SMB_PASSWORD", "")
+    return {"enabled": bool(pw), "platform": "linux", "local": "",
+            "windows": f"\\\\{host}\\retrohub", "smb": f"smb://{host}/retrohub",
             "user": "retrohub", "password": pw}
 
 
@@ -995,7 +1002,7 @@ async def esp32_cmd(esp_id: str, body: Esp32Cmd):
     if body.action not in ("allow_new", "deny_new", "forget", "reboot", "disconnect", "ota"):
         raise HTTPException(400, "Unbekannte Aktion")
     if body.action == "ota" and not _firmware_latest():
-        raise HTTPException(409, "Keine Firmware-Datei auf dem Server – im Container retrohub-update ausführen.")
+        raise HTTPException(409, f"Keine Firmware-Datei auf dem Server – {plat.UPDATE_HINT}.")
     ok = await inputlink.send({"cmd": "esp32", "id": esp_id, "action": body.action, "index": body.index,
                                "port": int(os.environ.get("RETROHUB_HTTP_PORT", "8787"))})
     if not ok:
@@ -1019,12 +1026,29 @@ LOG_SOURCES = {
 }
 
 
+def _log_file(source: str) -> Path | None:
+    """Logs, die als Datei vorliegen (RetroArch, Launcher; unter Windows alle)."""
+    if source in ("retroarch", "launcher"):
+        return DATA_DIR / "logs" / f"{source}.log"
+    if plat.WINDOWS:
+        from .sunshine import SUNSHINE_DIR
+        return {"retrohub": DATA_DIR / "logs" / "retrohub.log", "inputd": DATA_DIR / "logs" / "inputd.log",
+                "sunshine": SUNSHINE_DIR / "sunshine.log"}.get(source)
+    return None
+
+
 @app.get("/api/logs", dependencies=admin)
 async def logs(source: str = "retrohub", lines: int = 200):
     lines = max(10, min(lines, 2000))
-    if source in ("retroarch", "launcher"):
-        p = DATA_DIR / "logs" / f"{source}.log"
-        text = p.read_text("utf-8", errors="replace")[-200_000:] if p.exists() else ""
+    p = _log_file(source)
+    if p is not None:
+        try:
+            with p.open("rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - 400_000))
+                text = fh.read().decode("utf-8", errors="replace")
+        except OSError:
+            text = ""
         return {"source": source, "text": "\n".join(text.splitlines()[-lines:])}
     cmd = LOG_SOURCES.get(source)
     if not cmd:
@@ -1042,20 +1066,26 @@ async def diagnostics():
     st = settings.section("stream")
     paths = settings.section("paths")
     rt = runtime_dir()
-    checks = [
-        ("Grafik (Render-Node)", Path(st["render_device"]).exists(), st["render_device"]),
-        ("/dev/uinput", Path("/dev/uinput").exists(), "virtuelle Gamepads"),
+    common = [
         ("RetroArch", retroarch.find_retroarch() is not None, retroarch.find_retroarch() or "nicht gefunden"),
-        ("Chromium (Launcher im Stream)", chromium_binary() is not None, chromium_binary() or "nicht gefunden"),
+        ("Browser (Launcher im Stream)", chromium_binary() is not None, chromium_binary() or "nicht gefunden"),
         ("Cores installiert", bool(retroarch.installed_cores(settings)), f"{len(retroarch.installed_cores(settings))} Cores"),
         ("ROM-Ordner", Path(paths["roms"]).is_dir(), paths["roms"]),
         ("BIOS-Ordner", Path(paths["bios"]).is_dir(), paths["bios"]),
-        ("Sway-Sitzung", any(rt.glob("wayland-*")), str(rt)),
         ("Input-Daemon", inputlink.status.get("online", False), "retrohub-inputd"),
     ]
+    if plat.WINDOWS:
+        drv = inputlink.status.get("driver") or {}
+        checks = common + [("ViGEmBus (virtuelle Controller)", bool(drv.get("ok")),
+                            drv.get("detail") or ("bereit" if drv.get("ok") else "Input-Daemon meldet sich nicht"))]
+    else:
+        checks = [
+            ("Grafik (Render-Node)", Path(st["render_device"]).exists(), st["render_device"]),
+            ("/dev/uinput", Path("/dev/uinput").exists(), "virtuelle Gamepads"),
+        ] + common + [("Sway-Sitzung", any(rt.glob("wayland-*")), str(rt))]
     sun = await sunshine.status()
     checks.append(("Sunshine", sun.get("online", False), sun.get("version") or sun.get("error", "")))
-    vainfo = shutil.which("vainfo")
+    vainfo = None if plat.WINDOWS else shutil.which("vainfo")
     if vainfo:
         try:
             res = await asyncio.to_thread(subprocess.run, [vainfo, "--display", "drm", "--device", st["render_device"]],
@@ -1088,7 +1118,7 @@ async def downloads():
 async def download(name: str):
     p = DOWNLOAD_DIR / name
     if (name not in DOWNLOADS and name not in FIRMWARE_APPS) or not p.is_file():
-        raise HTTPException(404, "Datei nicht vorhanden – im Container retrohub-update ausführen")
+        raise HTTPException(404, f"Datei nicht vorhanden – {plat.UPDATE_HINT}")
     media = "application/vnd.android.package-archive" if name.endswith(".apk") else "application/octet-stream"
     return FileResponse(p, media_type=media, filename=name)
 
@@ -1098,7 +1128,7 @@ async def app_apk():
     """Kürzeste sichere Adresse für Downloader: <ip>/app.apk – endet auf .apk, liefert die Datei direkt."""
     p = DOWNLOAD_DIR / "retrohub-tv.apk"
     if not p.is_file():
-        raise HTTPException(404, "Datei nicht vorhanden – im Container retrohub-update ausführen")
+        raise HTTPException(404, f"Datei nicht vorhanden – {plat.UPDATE_HINT}")
     return FileResponse(p, media_type="application/vnd.android.package-archive", filename="retrohub-tv.apk")
 
 
@@ -1111,7 +1141,7 @@ async def app_download():
         return RedirectResponse("/download/retrohub-tv.apk", status_code=302)
     return HTMLResponse(
         "<h1>RetroHub-App noch nicht vorhanden</h1>"
-        f"<p>Im Container <code>retrohub-update</code> ausführen oder die APK von "
+        f"<p>{plat.UPDATE_HINT[0].upper() + plat.UPDATE_HINT[1:]} oder die APK von "
         f"<a href='https://github.com/{REPO}/releases/latest'>GitHub</a> laden.</p>", status_code=404)
 
 

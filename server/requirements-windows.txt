@@ -1,0 +1,4 @@
+# Zusätzlich unter Windows (Installer): Symbol im Infobereich, virtuelle Xbox-Pads über ViGEmBus
+-r requirements.txt
+pystray>=0.19
+vgamepad==0.2.0

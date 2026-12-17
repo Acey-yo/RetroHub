@@ -8,11 +8,7 @@ try:
 except ImportError:  # Pillow optional – dann ohne Bilder
     Image = None
 
-FONT_CANDIDATES = (
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-)
+from .plat import FONTS as FONT_CANDIDATES
 
 
 def _font(size: int):

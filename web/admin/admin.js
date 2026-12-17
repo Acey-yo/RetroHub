@@ -8,6 +8,8 @@
   let token = localStorage.getItem("retrohub-token") || "";
 
   // ------------------------------------------------------------ Hilfen
+  const isWin = () => S.info?.platform === "windows";
+  const updateHint = () => isWin() ? "im Startmenü „RetroHub aktualisieren“ ausführen" : "im Container retrohub-update ausführen";
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   async function api(path, opts = {}) {
@@ -243,14 +245,20 @@
         <div id="coverProgress"></div>
       </section>
       <section class="section"><h2>Spiele kopieren</h2>
-        ${share.enabled ? `<p class="lead">Am einfachsten über den Netzwerkordner. Windows: Explorer öffnen und oben in die Adresszeile eingeben, Mac: Finder → Gehe zu → Mit Server verbinden.</p>
+        ${share.platform === "windows" ? `<p class="lead">Die Spiele liegen auf diesem PC in <code>${esc(share.local)}</code>: <code>roms\&lt;konsole&gt;</code> für Spiele, <code>bios</code> für BIOS-Dateien, <code>media</code> und <code>gamelists</code> für vorhandene ES-DE-Cover und Beschreibungen. Danach oben „Jetzt scannen“.</p>
+        ${share.enabled ? `<p class="lead">Von anderen Rechnern im Heimnetz geht es über die Freigabe (Anmeldung mit deinem Windows-Benutzerkonto):</p>
+        <div class="panel">
+          <div class="row"><div class="grow"><div class="title">Windows</div><div class="sub"><code>${esc(share.windows)}</code></div></div></div>
+          <div class="row"><div class="grow"><div class="title">Mac / Linux</div><div class="sub"><code>${esc(share.smb)}</code></div></div></div>
+        </div>` : ""}`
+        : share.enabled ? `<p class="lead">Am einfachsten über den Netzwerkordner. Windows: Explorer öffnen und oben in die Adresszeile eingeben, Mac: Finder → Gehe zu → Mit Server verbinden.</p>
         <div class="panel">
           <div class="row"><div class="grow"><div class="title">Windows</div><div class="sub"><code>${esc(share.windows)}</code></div></div></div>
           <div class="row"><div class="grow"><div class="title">Mac / Linux</div><div class="sub"><code>${esc(share.smb)}</code></div></div></div>
           <div class="row"><div class="grow"><div class="title">Anmeldung</div><div class="sub">Benutzer <code>retrohub</code>, Passwort <code>${esc(share.password)}</code></div></div></div>
         </div>
         <p class="lead" style="margin-top:.8rem">Darin: <code>roms\&lt;konsole&gt;</code> für Spiele, <code>bios</code> für BIOS-Dateien, <code>media</code> und <code>gamelists</code> für vorhandene ES-DE-Cover und Beschreibungen. Aus EmuDeck kannst du die Ordner unter <code>Emulation\roms</code> 1:1 nach <code>roms</code> kopieren. Danach unten „Jetzt scannen“.</p>`
-        : `<p class="lead">Netzwerkordner noch nicht eingerichtet – im Container <code>retrohub-update</code> ausführen. Bis dahin: einzelne Spiele weiter unten hochladen.</p>`}
+        : `<p class="lead">Netzwerkordner noch nicht eingerichtet – ${updateHint()}. Bis dahin: einzelne Spiele weiter unten hochladen.</p>`}
       </section>
       <section class="section"><h2>Konsolen</h2>
         <p class="lead">Konsolen ohne Spiele werden auf dem Fernseher ausgeblendet. Der Core ist der Emulator, den RetroArch verwendet.</p>
@@ -688,6 +696,7 @@
 
   // ------------------------------------------------------------ Stream & Moonlight
   async function viewStream() {
+    const win = isWin();
     main.innerHTML = `<section class="section"><h2>Fernseher koppeln</h2>
         <p class="lead">Die RetroHub-App für Fire TV (Moonlight ist eingebaut) koppelt sich im Heimnetz von selbst – du bekommst sie über die Downloader-App mit der Adresse <code>${esc(appAddress())}</code>. Für andere Geräte mit Moonlight: dort den Server „${esc(S.settings.general.moonlight_pc_name)}“ wählen und die angezeigte PIN hier eingeben.</p>
         <form class="panel form" id="pairForm">
@@ -698,7 +707,12 @@
           <div class="actions"><button class="btn primary" type="submit">Koppeln</button></div>
         </form></section>
       <section class="section"><h2>Gekoppelte Geräte</h2><div class="panel" id="clients"><div class="empty-note">Lade …</div></div></section>
-      ${formSection("Stream", "Die Auflösung der virtuellen Anzeige. 1080p mit 60 Bildern ist für Retro-Spiele und die Vega-8-Grafik der beste Kompromiss.",
+      ${win ? formSection("Stream", "Sunshine streamt den Bildschirm dieses PCs in seiner Auflösung und wählt den Encoder der Grafikkarte (NVIDIA, AMD, Intel) selbst.",
+        `<div class="grid2">${F.select("stream.encoder", "Video-Encoder", [["auto", "Grafikkarte (automatisch)"], ["software", "Prozessor (Software)"]])}
+         ${F.number("stream.max_bitrate_mbps", "Maximale Bitrate (Mbit/s)", "0 = Moonlight entscheidet. Im WLAN sind 15–25 Mbit/s ein guter Wert.", 'min="0" max="150"')}</div>
+         ${F.check("stream.hevc", "HEVC (H.265) anbieten", "Bessere Bildqualität bei gleicher Bitrate – Fire TV 4K kann das.")}
+         ${F.check("stream.auto_pair", "RetroHub-App automatisch koppeln", "Die Fire-TV-App koppelt sich im Heimnetz ohne PIN. Aus: Die App zeigt eine PIN, die du oben einträgst.")}`)
+      : formSection("Stream", "Die Auflösung der virtuellen Anzeige. 1080p mit 60 Bildern ist für Retro-Spiele und die Vega-8-Grafik der beste Kompromiss.",
         `<div class="grid2">${F.select("stream.width", "Auflösung", [[1280, "1280 × 720"], [1920, "1920 × 1080"], [2560, "2560 × 1440"], [3840, "3840 × 2160"]])}
          ${F.select("stream.fps", "Bilder pro Sekunde", [[30, "30"], [50, "50 (PAL-Spiele)"], [60, "60"]])}</div>
          <div class="grid2">${F.select("stream.encoder", "Video-Encoder", [["vaapi", "Grafikkarte (VA-API)"], ["software", "Prozessor (Software)"]])}
@@ -715,7 +729,7 @@
           ${F.text("general.moonlight_app_name", "App-Name in Moonlight")}</div>
          ${F.check("general.per_system_apps", "Jede Konsole als eigene App in Moonlight", "Praktisch für Geräte ohne RetroHub-App: Moonlight zeigt dann N64, SNES … als Kacheln.")}
          ${F.check("general.return_to_launcher", "Nach Spielende zurück zur Spieleauswahl im Stream", "Aus: Spielende beendet den Stream und du landest wieder in der Fire-TV-App.")}`)}
-      ${formSection("Sunshine-Zugang", "RetroHub steuert Sunshine über dessen Web-API. Der Installer hat das eingerichtet.",
+      ${formSection("Sunshine-Zugang", win ? "RetroHub steuert Sunshine über dessen Web-API. Hat der Installer Sunshine neu eingerichtet, steht hier schon alles. War Sunshine vorher da, trag hier dessen Benutzer und Passwort ein." : "RetroHub steuert Sunshine über dessen Web-API. Der Installer hat das eingerichtet.",
         `<div class="grid2">${F.text("sunshine.user", "Benutzer")}${F.text("sunshine.password", "Passwort", "", 'type="password" autocomplete="new-password"')}</div>`)}`;
 
     document.getElementById("pairForm").onsubmit = (ev) => {
@@ -749,7 +763,7 @@
     main.innerHTML = `
       ${formSection("Bild", "",
         `${F.select("retroarch.shader", "Bildfilter", [["none", "Keiner (scharfe Pixel)"], ["auto", "Automatisch: Röhren-TV für Konsolen, LCD für Handhelds"], ["crt", "Röhren-TV"], ["lcd", "LCD-Raster"], ["sharp", "Scharf, gleichmäßig skaliert"]])}
-         ${F.select("retroarch.video_driver", "Grafik-Schnittstelle", [["vulkan", "Vulkan (empfohlen, nötig für N64-ParaLLEl)"], ["glcore", "OpenGL"]], "Bei schwarzem Bild oder Abstürzen auf OpenGL umstellen.")}
+         ${F.select("retroarch.video_driver", "Grafik-Schnittstelle", [["vulkan", "Vulkan (empfohlen, nötig für N64-ParaLLEl)"], ["glcore", "OpenGL"]].concat(isWin() ? [["d3d11", "Direct3D 11"]] : []), "Bei schwarzem Bild oder Abstürzen auf OpenGL umstellen.")}
          <div class="grid2">${F.select("retroarch.aspect", "Seitenverhältnis", [["core", "Original"], ["4:3", "4:3"], ["16:9", "16:9 (gestreckt)"], ["full", "Ganzer Bildschirm"]])}
          <div>${F.check("retroarch.integer_scale", "Nur ganzzahlig skalieren", "Gleich große Pixel, dafür schmaler Rand.")}
          ${F.check("retroarch.smooth", "Weichzeichnen")}${F.check("retroarch.show_fps", "Bildrate anzeigen")}</div></div>`)}
@@ -771,7 +785,7 @@
       : `<span class="dot bad"></span><div class="grow"><div class="title">Home Assistant</div><div class="sub">${esc(h.error || "Verbinde …")}</div></div>`;
     const wLine = !w.enabled ? `<span class="dot"></span><div class="grow"><div class="title">Fire TV wecken</div><div class="sub">Aus</div></div>`
       : `<span class="dot ${w.ok === false ? "bad" : w.ok ? "ok" : ""}"></span><div class="grow"><div class="title">Fire TV wecken</div>
-         <div class="sub">${w.time ? `${esc(w.message)} (${new Date(w.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })})` : "Noch nicht ausgelöst."}${w.adb ? "" : " ADB fehlt – im Container retrohub-update ausführen."}</div></div>`;
+         <div class="sub">${w.time ? `${esc(w.message)} (${new Date(w.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })})` : "Noch nicht ausgelöst."}${w.adb ? "" : ` ADB fehlt – ${updateHint()}.`}</div></div>`;
     return `<div class="row">${haLine}</div><div class="row">${wLine}</div>`;
   }
 
@@ -837,14 +851,14 @@ actions:
   // ------------------------------------------------------------ System
   async function viewSystem() {
     main.innerHTML = `
-      ${formSection("Ordner", "Pfade im Container. Die ROMs liegen typischerweise auf dem NAS und werden per Bind-Mount eingebunden.",
+      ${formSection("Ordner", isWin() ? "Ordner auf diesem PC. Die Vorgabe ist der Spieleordner aus dem Installer." : "Pfade im Container. Die ROMs liegen typischerweise auf dem NAS und werden per Bind-Mount eingebunden.",
         F.text("paths.roms", "ROMs") + F.text("paths.bios", "BIOS") + F.text("paths.saves", "Spielstände") +
         F.text("paths.cores", "RetroArch-Cores") +
         F.text("paths.esde_media", "ES-DE-Medien (optional)", "z. B. der Ordner downloaded_media aus EmuDeck – vorhandene Cover und Screenshots werden übernommen.") +
         F.text("paths.esde_gamelists", "ES-DE-Gamelists (optional)", "Ordner mit &lt;konsole&gt;/gamelist.xml – liefert Namen, Beschreibungen, Genres."))}
       <section class="section"><h2>Protokolle</h2>
         <div class="actions" style="margin-top:0">
-          <select id="logSrc" style="width:auto">${["retrohub", "sunshine", "inputd", "sway", "retroarch", "launcher"].map((s) => `<option>${s}</option>`).join("")}</select>
+          <select id="logSrc" style="width:auto">${["retrohub", "sunshine", "inputd", "sway", "retroarch", "launcher"].filter((s) => s !== "sway" || !isWin()).map((s) => `<option>${s}</option>`).join("")}</select>
           <button class="btn" id="logBtn">Anzeigen</button>
         </div>
         <div class="panel" style="margin-top:.8rem"><pre class="logs" id="logs">–</pre></div>
@@ -854,7 +868,7 @@ actions:
         <div class="panel" id="dl"><div class="empty-note">Lade …</div></div>
       </section>
       <section class="section"><h2>Passwort</h2>
-        <p class="lead">Schützt diese Einstellungen. Vergessen? Im Container <code>retrohub-passwd</code> ausführen (auf dem Proxmox-Host: <code>pct exec &lt;ID&gt; -- retrohub-passwd</code>).</p>
+        <p class="lead">Schützt diese Einstellungen. Vergessen? ${isWin() ? "Im Startmenü „RetroHub-Passwort zurücksetzen“ ausführen." : "Im Container <code>retrohub-passwd</code> ausführen (auf dem Proxmox-Host: <code>pct exec &lt;ID&gt; -- retrohub-passwd</code>)."}</p>
         <form class="panel form" id="pwForm" novalidate>
           <div class="grid2"><label class="field"><span>Bisheriges Passwort</span><input type="password" id="pwOld" autocomplete="current-password"></label><div></div></div>
           <div class="grid2"><label class="field"><span>Neues Passwort</span><input type="password" id="pwNew" autocomplete="new-password" minlength="6"></label>
@@ -862,7 +876,7 @@ actions:
           <div class="actions"><button class="btn primary" type="submit">Passwort ändern</button></div>
         </form></section>
       <section class="section"><h2>Aktualisieren</h2>
-        <p class="lead">Im Container <code>retrohub-update</code> ausführen, oder auf dem Proxmox-Host <code>pct exec &lt;ID&gt; -- retrohub-update</code>. Das holt den neuesten Stand von GitHub und lädt App und Firmware neu.</p></section>
+        <p class="lead">${isWin() ? "Im Startmenü „RetroHub aktualisieren“ ausführen. Das lädt den neuesten Installer von GitHub und installiert ihn; deine Spiele und Einstellungen bleiben." : "Im Container <code>retrohub-update</code> ausführen, oder auf dem Proxmox-Host <code>pct exec &lt;ID&gt; -- retrohub-update</code>. Das holt den neuesten Stand von GitHub und lädt App und Firmware neu."}</p></section>
       <section class="section"><h2>Über</h2><p class="lead">RetroHub ${esc(S.info?.version || "")} auf ${esc(S.info?.hostname || "")}.</p></section>`;
     document.getElementById("pwForm").onsubmit = async (e) => {
       e.preventDefault();

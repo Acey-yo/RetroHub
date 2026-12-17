@@ -1,4 +1,4 @@
-# Baut die Fire-TV-App (mit eingebautem Moonlight) und die ESP32-Firmware.
+# Baut die Fire-TV-App (mit eingebautem Moonlight), die ESP32-Firmware und den Windows-Installer.
 #  - jeder Push auf main: Builds, GitHub-Release v<VERSION> und Flash-Seite (Branch gh-pages)
 #  - neue Version veröffentlichen: Datei VERSION hochzählen
 name: Build
@@ -92,11 +92,44 @@ jobs:
           name: firmware-${{ matrix.board }}
           path: firmware/retrohub-esp32-${{ matrix.board }}*.bin
 
+  windows:
+    # RetroHub für Windows: Installer bauen und auf dem Runner wirklich installieren und prüfen
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # muss zum eingebetteten Python im Installer passen (server/windows/build.ps1)
+          python-version: "3.12.10"
+          cache: pip
+          cache-dependency-path: server/requirements*.txt
+      - name: Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Installer bauen
+        run: ./server/windows/build.ps1 -Version (Get-Content VERSION).Trim()
+      - name: Installer testen (installieren, starten, prüfen, deinstallieren)
+        run: ./server/windows/ci-test.ps1 -Setup dist\RetroHub-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/RetroHub-Setup.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-test-logs
+          path: |
+            C:\RHTest\data\logs\
+            ${{ runner.temp }}\retrohub-setup.log
+          if-no-files-found: ignore
+
   release:
     # Veröffentlicht APK und Firmware als GitHub-Release "v<VERSION>" (Version steht in der Datei VERSION).
     # Gleiche Version erneut gebaut = Dateien im Release werden ersetzt.
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-    needs: [tvapp, firmware]
+    needs: [tvapp, firmware, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -114,6 +147,7 @@ jobs:
           make_latest: true
           generate_release_notes: true
           files: |
+            dist/RetroHub-Setup.exe
             dist/retrohub-tv.apk
             dist/retrohub-esp32-olimex-poe.bin
             dist/retrohub-esp32-wt32-eth01.bin

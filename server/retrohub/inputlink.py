@@ -1,16 +1,20 @@
-"""Verbindung zum Input-Daemon (retrohub-inputd) über einen Unix-Socket (JSON-Zeilen)."""
+"""Verbindung zum Input-Daemon (retrohub-inputd): Unix-Socket (Linux) bzw. TCP auf 127.0.0.1 (Windows),
+jeweils JSON-Zeilen."""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from . import plat
 from .config import RUN_DIR
 
 log = logging.getLogger("retrohub.inputlink")
 SOCKET = RUN_DIR / "inputd.sock"
+TCP_PORT = int(os.environ.get("RETROHUB_INPUTD_PORT", "48201"))
 
 
 class InputLink:
@@ -41,7 +45,10 @@ class InputLink:
     async def _run(self) -> None:
         while True:
             try:
-                reader, writer = await asyncio.open_unix_connection(str(self.socket_path))
+                if plat.WINDOWS:
+                    reader, writer = await asyncio.open_connection("127.0.0.1", TCP_PORT)
+                else:
+                    reader, writer = await asyncio.open_unix_connection(str(self.socket_path))
             except OSError:
                 if self.status.get("online"):
                     self.status = {"online": False, "esp32": [], "pads": []}
@@ -80,7 +87,8 @@ class InputLink:
     def _handle(self, msg: dict) -> None:
         kind = msg.get("type")
         if kind == "status":
-            self.status = {"online": True, "esp32": msg.get("esp32", []), "pads": msg.get("pads", [])}
+            self.status = {"online": True, "esp32": msg.get("esp32", []), "pads": msg.get("pads", []),
+                           "driver": msg.get("driver")}
             self._publish_status()
         elif kind == "nav":
             self.events.publish(msg)

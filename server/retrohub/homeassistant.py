@@ -15,7 +15,7 @@ import socket
 import threading
 from typing import Awaitable, Callable
 
-from . import __version__
+from . import __version__, plat
 from .systems import BY_ID
 
 log = logging.getLogger("retrohub.ha")
@@ -67,7 +67,7 @@ class HomeAssistantLink:
         try:
             import paho.mqtt.client as mqtt
         except ImportError:
-            self.error = "paho-mqtt fehlt – im Container retrohub-update ausführen"
+            self.error = f"paho-mqtt fehlt – {plat.UPDATE_HINT}"
             return
         base = self.base
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"retrohub-{socket.gethostname()}",

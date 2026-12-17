@@ -10,8 +10,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import shutil
 import time
+
+from . import plat
 
 log = logging.getLogger("retrohub.wake")
 
@@ -30,18 +31,18 @@ class FireTvWake:
 
     def snapshot(self) -> dict:
         cfg = self.settings.section("wake")
-        return {**self.last, "enabled": bool(cfg.get("enabled")), "adb": bool(shutil.which("adb")) or FAKE}
+        return {**self.last, "enabled": bool(cfg.get("enabled")), "adb": bool(plat.find_adb()) or FAKE}
 
     async def _adb(self, *args: str, timeout: float = 8.0) -> tuple[int, str]:
         self.calls.append(list(args))
         if FAKE:
             return 0, "connected" if args and args[0] == "connect" else ""
-        exe = shutil.which("adb")
+        exe = plat.find_adb()
         if not exe:
-            return 127, "adb fehlt – im Container retrohub-update ausführen"
+            return 127, f"adb fehlt – {plat.UPDATE_HINT}"
         try:
             proc = await asyncio.create_subprocess_exec(exe, *args, stdout=asyncio.subprocess.PIPE,
-                                                        stderr=asyncio.subprocess.STDOUT)
+                                                        stderr=asyncio.subprocess.STDOUT, **plat.no_window())
             out, _ = await asyncio.wait_for(proc.communicate(), timeout)
             return proc.returncode or 0, out.decode("utf-8", "replace").strip()
         except asyncio.TimeoutError:

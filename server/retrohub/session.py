@@ -12,7 +12,6 @@ import asyncio
 import logging
 import os
 import shutil
-import signal
 import socket
 import sys
 import time
@@ -20,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urlparse, parse_qsl, urlunparse
 
-from . import retroarch
+from . import plat, retroarch
 
 log = logging.getLogger("retrohub.session")
 
@@ -29,12 +28,17 @@ FAKE = os.environ.get("RETROHUB_FAKE_PROCS") == "1"
 
 
 def runtime_dir() -> Path:
+    if plat.WINDOWS:
+        return Path(os.environ.get("TEMP", "."))
     return Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
 
 
 def session_env() -> dict[str, str]:
-    """Umgebung der Sway-Sitzung (WAYLAND_DISPLAY, SWAYSOCK) für gestartete Programme."""
+    """Umgebung der Sway-Sitzung (WAYLAND_DISPLAY, SWAYSOCK) für gestartete Programme.
+    Unter Windows laufen Spiele einfach auf dem Desktop des angemeldeten Benutzers."""
     env = dict(os.environ)
+    if plat.WINDOWS:
+        return env
     env.setdefault("XDG_RUNTIME_DIR", str(runtime_dir()))
     env_file = runtime_dir() / "retrohub-wayland.env"
     if env_file.is_file():
@@ -49,11 +53,7 @@ def session_env() -> dict[str, str]:
 
 
 def chromium_binary() -> str | None:
-    for name in ("chromium", "chromium-browser", "google-chrome"):
-        p = shutil.which(name)
-        if p:
-            return p
-    return None
+    return plat.find_browser()
 
 
 class Proc:
@@ -71,17 +71,11 @@ class Proc:
     async def stop(self, grace: float = 4.0) -> None:
         if not self.running:
             return
-        try:
-            os.killpg(self.proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            return
+        await asyncio.to_thread(plat.kill_tree, self.proc.pid, False)
         try:
             await asyncio.wait_for(self.proc.wait(), grace)
         except asyncio.TimeoutError:
-            try:
-                os.killpg(self.proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            await asyncio.to_thread(plat.kill_tree, self.proc.pid, True)
             await self.proc.wait()
 
 
@@ -91,7 +85,7 @@ async def spawn(name: str, argv: list[str], env: dict[str, str], log_file: Path 
     out = open(log_file, "ab") if log_file else asyncio.subprocess.DEVNULL
     try:
         proc = await asyncio.create_subprocess_exec(*argv, env=env, stdout=out, stderr=out,
-                                                    stdin=asyncio.subprocess.DEVNULL, start_new_session=True)
+                                                    stdin=asyncio.subprocess.DEVNULL, **plat.popen_kwargs())
     finally:
         if log_file:
             out.close()
@@ -264,15 +258,22 @@ class SessionManager:
             url = urlunparse(parts._replace(query=urlencode(q)))
         exe = chromium_binary()
         if not exe and not FAKE:
-            self.events.publish({"type": "error", "message": "Chromium ist nicht installiert."})
+            self.events.publish({"type": "error", "message": "Kein Browser für den Launcher gefunden (Chromium, Edge oder Chrome)."})
             return
         profile = Path(self.settings.get("paths", "cores")).parent / "chromium"
-        argv = [exe or "chromium", f"--app={url}", "--kiosk", "--ozone-platform=wayland",
-                f"--user-data-dir={profile}", "--no-first-run", "--noerrdialogs", "--disable-translate",
+        if plat.WINDOWS:
+            # Edge/Chrome im Vollbild-Kiosk; eigenes Profil, damit der normale Browser unberührt bleibt
+            if "msedge" in Path(exe or "msedge").name.lower():
+                argv = [exe or "msedge", "--kiosk", url, "--edge-kiosk-type=fullscreen"]
+            else:
+                argv = [exe, f"--app={url}", "--kiosk"]
+        else:
+            argv = [exe or "chromium", f"--app={url}", "--kiosk", "--ozone-platform=wayland"]
+        argv += [f"--user-data-dir={profile}", "--no-first-run", "--noerrdialogs", "--disable-translate",
                 "--disable-features=TranslateUI,MediaRouter", "--disable-session-crashed-bubble",
                 "--password-store=basic", "--autoplay-policy=no-user-gesture-required",
                 "--overscroll-history-navigation=0", "--hide-scrollbars", "--force-device-scale-factor=1"]
-        if self._no_sandbox:
+        if self._no_sandbox and not plat.WINDOWS:
             argv.append("--no-sandbox")
         self.launcher = await spawn("Launcher", argv, session_env(), self.log_dir / "launcher.log")
         self._watch(self._watch_launcher(self.launcher))
@@ -306,7 +307,7 @@ class SessionManager:
         if self.stream_active and self.state != "playing":
             if uptime > 5:
                 await self.start_launcher(self.stream_system)
-            elif not self._no_sandbox:
+            elif not self._no_sandbox and not plat.WINDOWS:
                 # Chromium startet in manchen Containern nicht mit Sandbox -> einmal ohne versuchen
                 log.warning("Launcher sofort beendet – neuer Versuch ohne Chromium-Sandbox")
                 self._no_sandbox = True
@@ -314,6 +315,8 @@ class SessionManager:
         await self._notify()
 
     def _focus_launcher(self) -> None:
+        if plat.WINDOWS:
+            return  # der Kiosk-Browser liegt im Vollbild schon oben, sobald RetroArch weg ist
         swaymsg = shutil.which("swaymsg")
         if swaymsg and not FAKE:
             env = session_env()
@@ -323,6 +326,8 @@ class SessionManager:
 
 async def apply_output(settings, data_dir: Path) -> None:
     """Auflösung/Bildrate der virtuellen Sway-Anzeige setzen (Datei für den nächsten Start + sofort live)."""
+    if plat.WINDOWS:
+        return  # Windows: Auflösung des echten Bildschirms; Sunshine passt den Stream an
     st = settings.section("stream")
     mode = f"{int(st['width'])}x{int(st['height'])}@{int(st['fps'])}Hz"
     conf = data_dir / "sway-output.conf"

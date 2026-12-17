@@ -7,6 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
+from . import plat
 from .config import APP_DIR, DATA_DIR
 from .systems import BY_ID
 
@@ -37,7 +38,25 @@ RUNAHEAD_SYSTEMS = {"nes", "snes", "gb", "gbc", "gba", "mastersystem", "megadriv
 HANDHELDS = {"gb", "gbc", "gba", "gamegear", "nds", "psp"}
 
 # Joypad-Indizes für udev bei xpad-kompatiblen Pads (RetroHub Pad, Sunshine X360)
-BTN = {"a": 0, "b": 1, "x": 2, "y": 3, "l1": 4, "r1": 5, "select": 6, "start": 7, "guide": 8, "l3": 9, "r3": 10}
+BTN_UDEV = {"a": 0, "b": 1, "x": 2, "y": 3, "l1": 4, "r1": 5, "select": 6, "start": 7, "guide": 8, "l3": 9, "r3": 10}
+# Unter Windows (XInput, virtuelle Xbox-360-Pads über ViGEmBus): Start und Back sind vertauscht
+BTN_XINPUT = {"a": 0, "b": 1, "x": 2, "y": 3, "l1": 4, "r1": 5, "start": 6, "select": 7, "l3": 8, "r3": 9, "guide": 10}
+BTN = BTN_XINPUT if plat.WINDOWS else BTN_UDEV
+# Achsen der Schultertasten: LT = Zurückspulen, RT = Vorspulen
+AXIS_LT, AXIS_RT = ("+4", "+5") if plat.WINDOWS else ("+2", "+5")
+
+# Windows: Profil für die virtuellen Pads (XInput meldet sie als „XInput Controller“ 045E:028E)
+XINPUT_PROFILE = {
+    "input_driver": "xinput", "input_device": "XInput Controller", "input_device_display_name": "RetroHub Controller",
+    "input_vendor_id": "1118", "input_product_id": "654",
+    "input_b_btn": "0", "input_a_btn": "1", "input_y_btn": "2", "input_x_btn": "3",
+    "input_l_btn": "4", "input_r_btn": "5", "input_start_btn": "6", "input_select_btn": "7",
+    "input_l3_btn": "8", "input_r3_btn": "9", "input_menu_toggle_btn": "10",
+    "input_up_btn": "h0up", "input_down_btn": "h0down", "input_left_btn": "h0left", "input_right_btn": "h0right",
+    "input_l2_axis": "+4", "input_r2_axis": "+5",
+    "input_l_x_plus_axis": "+0", "input_l_x_minus_axis": "-0", "input_l_y_plus_axis": "-1", "input_l_y_minus_axis": "+1",
+    "input_r_x_plus_axis": "+2", "input_r_x_minus_axis": "-2", "input_r_y_plus_axis": "-3", "input_r_y_minus_axis": "+3",
+}
 
 SHADERS = {
     "crt": "shaders_slang/crt/crt-geom.slangp",
@@ -60,22 +79,37 @@ def _write_cfg(path: Path, values: dict) -> None:
 
 
 def find_retroarch() -> str | None:
-    return shutil.which("retroarch")
+    return plat.find_retroarch(DATA_DIR)
 
 
 def core_path(settings, core_id: str) -> Path:
-    return Path(settings.get("paths", "cores")) / f"{core_id}_libretro.so"
+    return Path(settings.get("paths", "cores")) / f"{core_id}_libretro{plat.CORE_EXT}"
 
 
 def installed_cores(settings) -> set[str]:
     d = Path(settings.get("paths", "cores"))
+    suffix = f"_libretro{plat.CORE_EXT}"
     if not d.is_dir():
         return set()
-    return {p.name[: -len("_libretro.so")] for p in d.glob("*_libretro.so")}
+    return {p.name[: -len(suffix)] for p in d.glob(f"*{suffix}")}
+
+
+def resource_dir(name: str) -> Path:
+    """Menügrafik, Shader, Core-Infos: von RetroHub geladen oder (Windows) bei RetroArch dabei."""
+    ours = RA_DIR / name
+    if ours.is_dir():
+        return ours
+    exe = find_retroarch()
+    if exe:
+        bundled = Path(exe).parent / name
+        if bundled.is_dir():
+            return bundled
+    return ours
 
 
 def _legacy_core_config_dir() -> Path:
-    """Wo RetroArch Kernoptionen bisher abgelegt hat (Vorgabe ohne rgui_config_directory)."""
+    """Wo RetroArch Kernoptionen bisher abgelegt hat (Vorgabe ohne rgui_config_directory).
+    Unter Windows gab es kein „bisher“ – der Ordner existiert dort einfach nicht."""
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(base) / "retroarch" / "config"
 
@@ -137,15 +171,21 @@ def write_base_config(settings) -> Path:
     saves = Path(paths["saves"])
     autoconf = RA_DIR / "autoconfig"
     autoconf.mkdir(parents=True, exist_ok=True)
-    if AUTOCONFIG_SRC.is_dir():
+    if plat.WINDOWS:
+        _write_cfg(autoconf / "RetroHub XInput.cfg", XINPUT_PROFILE)
+        _write_cfg(autoconf / "xinput" / "RetroHub XInput.cfg", XINPUT_PROFILE)
+    elif AUTOCONFIG_SRC.is_dir():
         for f in AUTOCONFIG_SRC.glob("*.cfg"):
             shutil.copy2(f, autoconf / f.name)
 
     hk = BTN["guide"] if ra.get("hotkey_enable") == "guide" else BTN["select"]
-    assets = RA_DIR / "assets"
+    assets = resource_dir("assets")
+    video = ra.get("video_driver")
+    if video not in ("glcore", "d3d11") or (video == "d3d11" and not plat.WINDOWS):
+        video = "vulkan"
     values = {
         # Video
-        "video_driver": "glcore" if ra.get("video_driver") == "glcore" else "vulkan",
+        "video_driver": video,
         "video_fullscreen": True,
         "video_windowed_fullscreen": True,
         "video_vsync": True,
@@ -163,11 +203,11 @@ def write_base_config(settings) -> Path:
         "fps_show": ra.get("show_fps", False),
         "video_shader_enable": ra.get("shader", "none") != "none",
         # Audio
-        "audio_driver": "pulse",
+        "audio_driver": "wasapi" if plat.WINDOWS else "pulse",
         "audio_latency": int(ra.get("audio_latency", 64)),
         # Eingabe
-        "input_driver": "wayland",
-        "input_joypad_driver": "udev",
+        "input_driver": "dinput" if plat.WINDOWS else "wayland",
+        "input_joypad_driver": "xinput" if plat.WINDOWS else "udev",
         "joypad_autoconfig_dir": str(autoconf),
         "input_autodetect_enable": True,
         "input_max_users": "4",
@@ -176,8 +216,8 @@ def write_base_config(settings) -> Path:
         "input_menu_toggle_btn": str(BTN["x"]),
         "input_save_state_btn": str(BTN["r1"]),
         "input_load_state_btn": str(BTN["l1"]),
-        "input_hold_fast_forward_axis": "+5",
-        "input_rewind_axis": "+2",
+        "input_hold_fast_forward_axis": AXIS_RT,
+        "input_rewind_axis": AXIS_LT,
         "input_menu_toggle_gamepad_combo": "0",
         "quit_press_twice": True,
         "pause_nonactive": False,
@@ -200,7 +240,7 @@ def write_base_config(settings) -> Path:
         "sort_savestates_by_content_enable": True,
         "libretro_directory": paths["cores"],
         "libretro_info_path": _info_path(),
-        "video_shader_dir": str(RA_DIR / "shaders"),
+        "video_shader_dir": str(resource_dir("shaders")),
         "cache_directory": str(RA_DIR / "cache"),
         # Spielstände
         "savestate_auto_save": ra.get("autosave_state", True),
@@ -229,10 +269,9 @@ def write_base_config(settings) -> Path:
 
 
 def _info_path() -> str:
-    for p in ("/usr/share/libretro/info", str(RA_DIR / "info")):
-        if Path(p).is_dir():
-            return p
-    return str(RA_DIR / "info")
+    if not plat.WINDOWS and Path("/usr/share/libretro/info").is_dir():
+        return "/usr/share/libretro/info"
+    return str(resource_dir("info"))
 
 
 def shader_for(settings, system_id: str) -> Path | None:
@@ -244,7 +283,7 @@ def shader_for(settings, system_id: str) -> Path | None:
     rel = SHADERS.get(choice)
     if not rel:
         return None
-    p = RA_DIR / "shaders" / rel
+    p = resource_dir("shaders") / rel
     return p if p.is_file() else None
 
 

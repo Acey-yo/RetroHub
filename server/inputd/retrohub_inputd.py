@@ -2,19 +2,19 @@
 """RetroHub Input-Daemon
 
 Empfängt Controller-Daten der ESP32-Bluetooth-Empfänger per UDP und gibt sie als
-virtuelle Xbox-360-kompatible Gamepads (uinput) aus. Rumble der Spiele geht zurück
-an den ESP32, Spieler-LEDs werden gesetzt. Außerhalb von Spielen erzeugt der Daemon
-Navigations-Events für die Couch-Oberfläche (TV-App).
+virtuelle Xbox-360-kompatible Gamepads aus (Linux: uinput, Windows: ViGEmBus). Rumble der
+Spiele geht zurück an den ESP32, Spieler-LEDs werden gesetzt. Außerhalb von Spielen erzeugt
+der Daemon Navigations-Events für die Couch-Oberfläche (TV-App).
 
-Läuft als root (Zugriff auf /dev/uinput). Steuerung über Unix-Socket (JSON-Zeilen).
-Protokoll: siehe docs/PROTOKOLL.md
+Linux: läuft als root (Zugriff auf /dev/uinput), Steuerung über Unix-Socket.
+Windows: läuft als angemeldeter Benutzer, Steuerung über TCP 127.0.0.1:48201.
+Beides JSON-Zeilen. Protokoll: siehe docs/PROTOKOLL.md
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 from collections import deque
-import grp
 import json
 import logging
 import os
@@ -25,12 +25,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 log = logging.getLogger("retrohub.inputd")
+WINDOWS = os.name == "nt"
+
+try:
+    import grp
+except ImportError:  # Windows
+    grp = None
 
 try:
     from evdev import AbsInfo, UInput, ecodes as e
-except ImportError:  # erlaubt Tests ohne evdev
+except ImportError:  # erlaubt Tests ohne evdev (und Windows)
     UInput = None
     e = None
+
+# Windows: virtuelle Xbox-360-Pads über den ViGEmBus-Treiber (Python-Paket vgamepad)
+vg = None
+VIGEM_ERROR: str | None = None
+if WINDOWS:
+    try:
+        import vgamepad as vg  # verbindet sich beim Import mit ViGEmBus
+    except Exception as exc:  # noqa: BLE001 – Treiber fehlt, DLL fehlt …
+        vg = None
+        VIGEM_ERROR = str(exc) or exc.__class__.__name__
 
 # ------------------------------------------------------------------ Protokoll
 MAGIC = b"RH"
@@ -162,6 +178,149 @@ class VirtualPad:
     def close(self) -> None:
         if self.ui:
             self.ui.close()
+
+    # Unter Linux gibt es die Pads die ganze Zeit
+    def attach(self) -> None:
+        pass
+
+    def detach(self) -> None:
+        pass
+
+    def tick(self) -> None:
+        pass
+
+
+class WinPad:
+    """Windows: virtuelles Xbox-360-Pad über ViGEmBus.
+
+    Anders als unter Linux gibt es das Pad nur, solange ein Controller darauf spielt: Der PC wird
+    nebenbei normal benutzt, und vier dauerhaft eingesteckte Phantom-Controller würden Spiele dort
+    durcheinanderbringen (XInput kennt höchstens vier Pads)."""
+
+    BUTTONS = ((B_A, 0x1000), (B_B, 0x2000), (B_X, 0x4000), (B_Y, 0x8000), (B_L1, 0x0100), (B_R1, 0x0200),
+               (B_L3, 0x0040), (B_R3, 0x0080))
+    MISC = ((M_START, 0x0010), (M_SELECT, 0x0020), (M_SYSTEM | M_CAPTURE, 0x0400))
+    DPAD = ((DPAD_UP, 0x0001), (DPAD_DOWN, 0x0002), (DPAD_LEFT, 0x0004), (DPAD_RIGHT, 0x0008))
+    RUMBLE_MS = 1500     # Xbox-Motoren laufen, bis das Spiel sie stoppt – also regelmäßig auffrischen
+    RUMBLE_REFRESH = 1.0
+
+    def __init__(self, index: int, on_rumble, dry_run: bool = False):
+        self.index = index
+        self.on_rumble = on_rumble
+        self.dry_run = dry_run
+        self.ui = None
+        self.state: dict = {}
+        self.error: str | None = None
+        self._motors = (0, 0)
+        self._sent_at = 0.0
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    fd = None
+
+    def attach(self) -> None:
+        if self.ui is not None or self.dry_run or vg is None:
+            return
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._loop = None
+        try:
+            pad = vg.VX360Gamepad()
+            pad.register_notification(self._notify)
+            self.ui = pad
+            self.error = None
+            log.info("Virtuelles Gamepad %d angeschlossen", self.index)
+        except Exception as exc:  # noqa: BLE001
+            self.error = str(exc)
+            log.error("Virtuelles Gamepad %d nicht möglich: %s", self.index, exc)
+
+    def detach(self) -> None:
+        if self.ui is None:
+            return
+        self._set_motors(0, 0)
+        try:
+            self.ui.unregister_notification()
+        except Exception:  # noqa: BLE001
+            pass
+        self.ui = None  # gibt das Pad bei ViGEmBus frei
+        log.info("Virtuelles Gamepad %d entfernt", self.index)
+
+    def emit(self, st: dict) -> None:
+        self.state = st
+        if self.ui is None:
+            return
+        b, m, d = st["buttons"], st["misc"], st["dpad"]
+        w = 0
+        for bit, xb in self.BUTTONS:
+            if b & bit:
+                w |= xb
+        for bit, xb in self.MISC:
+            if m & bit:
+                w |= xb
+        for bit, xb in self.DPAD:
+            if d & bit:
+                w |= xb
+        r = self.ui.report
+        r.wButtons = w
+        lt = st["brake"] >> 2 if st["brake"] else (255 if b & B_L2 else 0)
+        rt = st["throttle"] >> 2 if st["throttle"] else (255 if b & B_R2 else 0)
+        r.bLeftTrigger = min(255, lt)
+        r.bRightTrigger = min(255, rt)
+        # XInput: Y nach oben positiv (Bluepad32/evdev: nach unten)
+        r.sThumbLX = _stick(st["lx"])
+        r.sThumbLY = _stick(-st["ly"])
+        r.sThumbRX = _stick(st["rx"])
+        r.sThumbRY = _stick(-st["ry"])
+        self.ui.update()
+
+    def neutral(self) -> None:
+        self.emit(dict(dpad=0, buttons=0, misc=0, lx=0, ly=0, rx=0, ry=0, brake=0, throttle=0))
+
+    def handle_ff(self) -> None:
+        pass
+
+    # ViGEmBus meldet Motor-Werte aus einem eigenen Thread
+    def _notify(self, client, target, large_motor, small_motor, led_number, user_data) -> None:
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._set_motors, int(large_motor), int(small_motor))
+
+    def _set_motors(self, large: int, small: int) -> None:
+        if (large, small) == self._motors:
+            return
+        self._motors = (large, small)
+        self._send()
+
+    def _send(self) -> None:
+        large, small = self._motors
+        self._sent_at = time.monotonic()
+        # großer Motor = stark (tiefe Frequenz), kleiner Motor = schwach (hohe Frequenz)
+        if large or small:
+            self.on_rumble(self.index, small, large, self.RUMBLE_MS)
+        else:
+            self.on_rumble(self.index, 0, 0, 0)
+
+    def tick(self) -> None:
+        if any(self._motors) and time.monotonic() - self._sent_at >= self.RUMBLE_REFRESH:
+            self._send()
+
+    def close(self) -> None:
+        self.detach()
+
+
+def make_pad(index: int, on_rumble, dry_run: bool = False):
+    return WinPad(index, on_rumble, dry_run) if WINDOWS else VirtualPad(index, on_rumble, dry_run)
+
+
+def driver_status(dry_run: bool) -> dict:
+    """Für die Diagnose: virtuelle Pads möglich?"""
+    if dry_run:
+        return {"ok": False, "name": "keiner", "detail": "Testbetrieb ohne virtuelle Pads"}
+    if WINDOWS:
+        if vg is None:
+            hint = "ViGEmBus-Treiber fehlt – RetroHub-Installer erneut ausführen"
+            return {"ok": False, "name": "ViGEmBus", "detail": f"{hint} ({VIGEM_ERROR})" if VIGEM_ERROR else hint}
+        return {"ok": True, "name": "ViGEmBus", "detail": "bereit"}
+    return {"ok": UInput is not None, "name": "uinput", "detail": "bereit" if UInput is not None else "python3-evdev fehlt"}
 
 
 def _stick(v: int) -> int:
@@ -311,13 +470,16 @@ HOME_TAP_MAX = 0.6  # Sekunden: kürzer gedrückt (ohne andere Taste) = RetroHub
 
 
 class Daemon(asyncio.DatagramProtocol):
-    def __init__(self, port: int, n_pads: int, sock_path: Path, sock_group: str, dry_run: bool):
+    def __init__(self, port: int, n_pads: int, sock_path: Path, sock_group: str, dry_run: bool,
+                 tcp_port: int = 48201):
         self.port = port
         self.sock_path = sock_path
         self.sock_group = sock_group
+        self.tcp_port = tcp_port
+        self.dry_run = dry_run
         self.transport: asyncio.DatagramTransport | None = None
         self.esps: dict[str, Esp32] = {}
-        self.pads = [VirtualPad(i + 1, self.send_rumble, dry_run) for i in range(n_pads)]
+        self.pads = [make_pad(i + 1, self.send_rumble, dry_run) for i in range(n_pads)]
         self.clients: set[asyncio.StreamWriter] = set()
         self.cfg = {"allow_new": False, "nav": True, "deadzone": 0.12, "fixed_slots": {}, "profiles": {},
                     "capture": False}
@@ -569,11 +731,13 @@ class Daemon(asyncio.DatagramProtocol):
             c.pad = None
             log.warning("Kein freier Spieler-Slot für %s", c.bt_addr)
             return
+        self.pads[c.pad - 1].attach()
         self._send_player(c)
 
     def _release(self, c: Controller) -> None:
         if c.pad:
             self.pads[c.pad - 1].neutral()
+            self.pads[c.pad - 1].detach()
         c.pad = None
         c.held.clear()
         c.last_seq = -1
@@ -688,6 +852,8 @@ class Daemon(asyncio.DatagramProtocol):
                             c.connected = False
                             self._release(c)
                     self._status_dirty = True
+            for pad in self.pads:
+                pad.tick()
             if self._status_dirty:
                 self._status_dirty = False
                 self._broadcast(self.status())
@@ -709,7 +875,8 @@ class Daemon(asyncio.DatagramProtocol):
                  "owner": next((f"{c.model} ({c.bt_addr})" for esp in self.esps.values()
                                 for c in esp.controllers.values() if c.pad == p.index), None)}
                 for p in self.pads]
-        return {"type": "status", "esp32": esps, "pads": pads, "capture": self.cfg["capture"]}
+        return {"type": "status", "esp32": esps, "pads": pads, "capture": self.cfg["capture"],
+                "driver": driver_status(self.dry_run)}
 
     # ---------- Steuer-Socket ----------
     def _broadcast(self, msg: dict) -> None:
@@ -796,17 +963,23 @@ class Daemon(asyncio.DatagramProtocol):
             if pad.fd is not None:
                 loop.add_reader(pad.fd, pad.handle_ff)
             pad.neutral()
-        self.sock_path.parent.mkdir(parents=True, exist_ok=True)
-        if self.sock_path.exists():
-            self.sock_path.unlink()
-        server = await asyncio.start_unix_server(self._client, path=str(self.sock_path))
-        try:
-            gid = grp.getgrnam(self.sock_group).gr_gid
-            os.chown(self.sock_path, -1, gid)
-            os.chmod(self.sock_path, 0o660)
-        except (KeyError, PermissionError):
-            os.chmod(self.sock_path, 0o666)
-        log.info("Lausche auf UDP %d, %d virtuelle Gamepads, Steuer-Socket %s", self.port, len(self.pads), self.sock_path)
+        if WINDOWS:
+            # Nur lokal erreichbar – RetroHub läuft auf demselben PC
+            server = await asyncio.start_server(self._client, "127.0.0.1", self.tcp_port)
+            where = f"TCP 127.0.0.1:{self.tcp_port}"
+        else:
+            self.sock_path.parent.mkdir(parents=True, exist_ok=True)
+            if self.sock_path.exists():
+                self.sock_path.unlink()
+            server = await asyncio.start_unix_server(self._client, path=str(self.sock_path))
+            try:
+                gid = grp.getgrnam(self.sock_group).gr_gid
+                os.chown(self.sock_path, -1, gid)
+                os.chmod(self.sock_path, 0o660)
+            except (KeyError, PermissionError):
+                os.chmod(self.sock_path, 0o666)
+            where = str(self.sock_path)
+        log.info("Lausche auf UDP %d, %d virtuelle Gamepads, Steuerung %s", self.port, len(self.pads), where)
         async with server:
             await asyncio.gather(self.nav_repeat_loop(), self.housekeeping_loop())
 
@@ -817,14 +990,25 @@ def main() -> None:
     ap.add_argument("--pads", type=int, default=int(os.environ.get("RETROHUB_PADS", 4)))
     ap.add_argument("--socket", default=os.environ.get("RETROHUB_INPUTD_SOCKET", "/run/retrohub/inputd.sock"))
     ap.add_argument("--group", default="retrohub")
-    ap.add_argument("--dry-run", action="store_true", help="ohne uinput (zum Testen)")
+    ap.add_argument("--tcp-port", type=int, default=int(os.environ.get("RETROHUB_INPUTD_PORT", 48201)),
+                    help="Windows: Steuerung über TCP auf 127.0.0.1")
+    ap.add_argument("--log-file", default=os.environ.get("RETROHUB_INPUTD_LOG", ""))
+    ap.add_argument("--dry-run", action="store_true", help="ohne virtuelle Pads (zum Testen)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    if UInput is None and not args.dry_run:
-        raise SystemExit("python3-evdev fehlt (apt install python3-evdev)")
-    daemon = Daemon(args.port, max(0, min(8, args.pads)), Path(args.socket), args.group, args.dry_run)
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        **({"filename": args.log_file, "encoding": "utf-8"} if args.log_file else {}))
+    if WINDOWS:
+        if vg is None and not args.dry_run:
+            # trotzdem starten: ESP32-Status und Navigation im Menü gehen auch ohne Treiber
+            log.error("Keine virtuellen Gamepads: %s", driver_status(False)["detail"])
+        pads = max(0, min(4, args.pads))  # XInput kennt höchstens vier
+    else:
+        if UInput is None and not args.dry_run:
+            raise SystemExit("python3-evdev fehlt (apt install python3-evdev)")
+        pads = max(0, min(8, args.pads))
+    daemon = Daemon(args.port, pads, Path(args.socket), args.group, args.dry_run, args.tcp_port)
     asyncio.run(daemon.run())
 
 

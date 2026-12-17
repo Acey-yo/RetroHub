@@ -8,11 +8,13 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .plat import WINDOWS, default_data_dir, default_run_dir, root_dir
 from .systems import SYSTEMS
 
-DATA_DIR = Path(os.environ.get("RETROHUB_DATA", "/var/lib/retrohub"))
+DATA_DIR = Path(os.environ.get("RETROHUB_DATA") or default_data_dir())
 SETTINGS_FILE = Path(os.environ.get("RETROHUB_SETTINGS", DATA_DIR / "settings.json"))
-RUN_DIR = Path(os.environ.get("RETROHUB_RUN", "/run/retrohub"))
+RUN_DIR = Path(os.environ.get("RETROHUB_RUN") or default_run_dir(DATA_DIR))
+ROOT_DIR = root_dir()
 APP_DIR = Path(os.environ.get("RETROHUB_APP", Path(__file__).resolve().parent.parent))
 WEB_DIR = Path(os.environ.get("RETROHUB_WEB", APP_DIR.parent / "web"))
 
@@ -28,9 +30,9 @@ DEFAULTS: dict[str, Any] = {
         "launcher_url": "http://127.0.0.1:8787/couch/?mode=stream",
     },
     "paths": {
-        "roms": "/srv/retrohub/roms",
-        "bios": "/srv/retrohub/bios",
-        "saves": "/srv/retrohub/saves",
+        "roms": str(ROOT_DIR / "roms"),
+        "bios": str(ROOT_DIR / "bios"),
+        "saves": str(ROOT_DIR / "saves"),
         "cores": str(DATA_DIR / "cores"),
         # Optional: vorhandene ES-DE/EmuDeck-Medien und Gamelists weiterverwenden
         "esde_media": "",
@@ -40,15 +42,16 @@ DEFAULTS: dict[str, Any] = {
         "width": 1920,
         "height": 1080,
         "fps": 60,
-        "encoder": "vaapi",          # vaapi | software
+        # Linux: vaapi | software. Windows: Sunshine wählt den Encoder der Grafikkarte selbst.
+        "encoder": "auto" if WINDOWS else "vaapi",
         "max_bitrate_mbps": 0,       # 0 = Client entscheidet
         "hevc": True,
-        "render_device": "/dev/dri/renderD128",
+        "render_device": "" if WINDOWS else "/dev/dri/renderD128",
         # RetroHub-App im Heimnetz ohne PIN-Eingabe mit Sunshine koppeln
         "auto_pair": True,
     },
     "retroarch": {
-        "video_driver": "vulkan",    # vulkan | glcore
+        "video_driver": "vulkan",    # vulkan | glcore (Windows zusätzlich d3d11)
         "runahead": True,
         "runahead_frames": 1,
         "shader": "none",            # none | crt | lcd | sharp
