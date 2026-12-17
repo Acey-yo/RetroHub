@@ -13,7 +13,13 @@
 
   const params = new URLSearchParams(location.search);
   const MODE = ["stream", "player"].includes(params.get("mode")) ? params.get("mode") : "browser";
-  const WSNAV = params.get("wsnav") === "1" || params.get("mode") === "app";
+  let WSNAV = params.get("wsnav") === "1" || params.get("mode") === "app";
+  // Player mit Server auf einem anderen Rechner: Controller am ESP32-Empfänger sind dort virtuelle
+  // Pads, die dieser PC nicht sieht – also deren Navigation vom Server übernehmen. Läuft der Server
+  // hier, kommen dieselben Controller schon über die Gamepad-API an.
+  if (MODE === "player") {
+    fetch("/player/api/state").then((r) => r.json()).then((s) => { WSNAV = !s.local; }).catch(() => {});
+  }
   const COLS = 6;
   const RAIL_MIN = 18;
   const TAB_ALL = "all", TAB_FAV = "fav", TAB_RECENT = "recent";

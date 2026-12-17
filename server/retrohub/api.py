@@ -137,12 +137,39 @@ def _game_or_404(gid: str) -> dict:
     return g
 
 
+_sunshine_retry: asyncio.Task | None = None
+
+
 async def _apply_sunshine() -> dict:
     try:
-        return await sunshine.apply(library.systems_summary(), session.stream_active)
+        res = await sunshine.apply(library.systems_summary(), session.stream_active)
     except OSError as exc:
         log.warning("Sunshine-Konfiguration nicht geschrieben: %s", exc)
-        return {"changed": False, "error": str(exc)}
+        res = {"changed": False, "error": str(exc)}
+    if res.get("error"):
+        _retry_sunshine_later()
+    return res
+
+
+def _retry_sunshine_later() -> None:
+    """Sunshine noch nicht da (Windows: der Dienst startet verzögert nach der Anmeldung, oder er startet
+    gerade neu) – Apps und Einstellungen im Hintergrund nachtragen, sobald er antwortet."""
+    global _sunshine_retry
+    if _sunshine_retry and not _sunshine_retry.done():
+        return
+
+    async def retry() -> None:
+        for _ in range(40):  # gut 10 Minuten
+            await asyncio.sleep(15)
+            try:
+                res = await sunshine.apply(library.systems_summary(), session.stream_active)
+            except OSError:
+                continue
+            if not res.get("error"):
+                log.info("Sunshine-Apps und -Einstellungen nachgetragen")
+                return
+
+    _sunshine_retry = asyncio.create_task(retry())
 
 
 async def _session_follower() -> None:

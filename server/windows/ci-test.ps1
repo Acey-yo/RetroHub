@@ -205,3 +205,4 @@ Write-Host ""
 if ($script:soft.Count) { Write-Host "Hinweise (kein Fehler): $($script:soft -join ', ')" -ForegroundColor Yellow }
 if ($script:failed.Count) { Write-Host "FEHLGESCHLAGEN: $($script:failed -join ', ')" -ForegroundColor Red; exit 1 }
 Write-Host "Alle Prüfungen bestanden." -ForegroundColor Green
+exit 0   # sonst gilt der Rückgabewert des letzten netsh-Aufrufs

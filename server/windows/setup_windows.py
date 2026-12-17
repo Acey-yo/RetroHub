@@ -51,6 +51,10 @@ FIREWALL_RULES = (
     ("RetroHub Weboberfläche", "TCP", "8787,80"),
     ("RetroHub ESP32-Empfänger", "UDP", "48200"),
 )
+PROGRAM_RULES = (
+    ("RetroHub (Python)", winenv.APP / "python" / "pythonw.exe"),
+    ("RetroHub (Moonlight)", winenv.APP / "moonlight" / "Moonlight.exe"),
+)
 USERS_SID = "*S-1-5-32-545"  # „Benutzer“ – unabhängig von der Sprache von Windows
 PROGRAM_FILES = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
 SUNSHINE_EXE = PROGRAM_FILES / "Sunshine" / "sunshine.exe"
@@ -373,19 +377,28 @@ def install_moonlight(tmp: Path, force: bool = False) -> None:
     ok(f"installiert ({url.rsplit('/', 1)[-1]})")
 
 
-def firewall(remove_only: bool = False) -> None:
+def firewall(remove_only: bool = False, ports: bool = True) -> None:
     if not remove_only:
-        step("Firewall: Web-Oberfläche und ESP32-Empfänger im Heimnetz erlauben")
-    for name, proto, ports in FIREWALL_RULES:
+        step("Firewall: RetroHub im Heimnetz erlauben")
+    for name, proto, port_list in FIREWALL_RULES:
         run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={name}"])
-        if remove_only:
+        if remove_only or not ports:
             continue
         res = run(["netsh", "advfirewall", "firewall", "add", "rule", f"name={name}", "dir=in", "action=allow",
-                   f"protocol={proto}", f"localport={ports}", "remoteip=localsubnet", "profile=any"])
+                   f"protocol={proto}", f"localport={port_list}", "remoteip=localsubnet", "profile=any"])
         if res.returncode == 0:
-            ok(f"{name} ({proto} {ports})")
+            ok(f"{name} ({proto} {port_list})")
         else:
             warn(f"Firewall-Regel „{name}“ nicht angelegt")
+    # Auch das Programm freigeben – sonst fragt Windows beim ersten Start trotzdem nach
+    for name, exe in PROGRAM_RULES:
+        run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={name}"])
+        if remove_only or not exe.is_file():
+            continue
+        res = run(["netsh", "advfirewall", "firewall", "add", "rule", f"name={name}", "dir=in", "action=allow",
+                   f"program={exe}", "remoteip=localsubnet", "profile=any"])
+        if res.returncode == 0:
+            ok(name)
 
 
 def account_name(sid: str) -> str:
@@ -517,7 +530,6 @@ def main() -> int:
                 if not args.update:
                     install_adb(tmp)
             if not args.update:
-                firewall()
                 share(root, conf.get("share", ""))
             env.setdefault("RETROHUB_PADS", "4")
             env.setdefault("RETROHUB_UDP_PORT", "48200")
@@ -526,6 +538,8 @@ def main() -> int:
                 run(["icacls", str(env_path), "/grant", f"{USERS_SID}:M", "/Q"])
         if "player" in components and not args.skip_downloads and not args.update:
             install_moonlight(tmp)
+    if not args.update:
+        firewall(ports=server)
 
     print("\nFertig." if not warnings else f"\nFertig – mit {len(warnings)} Hinweis(en):")
     for w in warnings:

@@ -139,7 +139,9 @@ Trigger-Schwelle, Vibrationsstärke und Tastenbelegung je Controller sowie *Cont
 
 Ohne Proxmox geht es auch mit einem Windows-PC (Windows 10/11, 64 Bit), der nebenbei ganz normal
 benutzt wird. `RetroHub-Setup.exe` liegt in jedem [Release](https://github.com/Acey-yo/RetroHub/releases/latest).
-Der Installer fragt nach der Art der Installation:
+Der Installer ist nicht signiert; Windows warnt deshalb beim Start („Der Computer wurde durch Windows
+geschützt“) – dann „Weitere Informationen“ und „Trotzdem ausführen“. Er fragt nach der Art der
+Installation:
 
 | Auswahl | Wofür |
 |---|---|
