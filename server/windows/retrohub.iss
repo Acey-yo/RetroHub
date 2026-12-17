@@ -4,6 +4,7 @@
 ;
 ; Befehlszeile (z. B. für Tests): RetroHub-Setup.exe /VERYSILENT /ROOT=D:\RetroHub /CORES=mesen,snes9x
 ;   /SKIPDOWNLOADS (nichts nachladen)   /SKIPDRIVERS (ohne ViGEmBus und Sunshine)
+;   /TYPE=full|server|player   /TASKS=share
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -49,9 +50,26 @@ de.ShareTask=Spieleordner im Netzwerk freigeben (zum Kopieren von anderen Rechne
 de.DesktopTask=Verknüpfung auf dem Desktop
 de.SetupStatus=RetroHub wird eingerichtet: Treiber, Sunshine, RetroArch und Emulatoren werden geladen (das kann einige Minuten dauern) …
 de.StartNow=RetroHub jetzt starten
+de.PlayNow=RetroHub spielen
+de.TypeFull=Server und Spielen auf diesem PC
+de.TypeServer=Nur Server (Spiele bereitstellen und zum Fire TV streamen)
+de.TypePlayer=Nur Spielen (RetroHub läuft schon auf einem anderen Rechner)
+de.TypeCustom=Benutzerdefiniert
+de.CompServer=RetroHub-Server: Spiele bereitstellen, zum Fire TV streamen, ESP32-Empfänger
+de.CompPlayer=RetroHub spielen: Spiele an diesem PC spielen, auch von einem anderen RetroHub-Server
+
+[Types]
+Name: "full"; Description: "{cm:TypeFull}"
+Name: "server"; Description: "{cm:TypeServer}"
+Name: "player"; Description: "{cm:TypePlayer}"
+Name: "custom"; Description: "{cm:TypeCustom}"; Flags: iscustom
+
+[Components]
+Name: "server"; Description: "{cm:CompServer}"; Types: full server
+Name: "player"; Description: "{cm:CompPlayer}"; Types: full player
 
 [Tasks]
-Name: "share"; Description: "{cm:ShareTask}"; Flags: unchecked
+Name: "share"; Description: "{cm:ShareTask}"; Flags: unchecked; Components: server
 Name: "desktopicon"; Description: "{cm:DesktopTask}"; Flags: unchecked
 
 [InstallDelete]
@@ -69,18 +87,21 @@ Source: "{#Build}\VERSION"; DestDir: "{app}"; Flags: ignoreversion
 Source: "THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\RetroHub"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\retrohub_launcher.py"" --open"; WorkingDir: "{app}\server"; IconFilename: "{app}\server\windows\retrohub.ico"; Comment: "RetroHub starten und die Einstellungen öffnen"
-Name: "{group}\Spieleordner"; Filename: "{code:GetRoot}"
+Name: "{group}\RetroHub spielen"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\player.py"""; WorkingDir: "{app}\server"; IconFilename: "{app}\server\windows\retrohub.ico"; Comment: "Spiele im Vollbild auswählen und spielen"; Components: player
+Name: "{group}\RetroHub-Einstellungen"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\retrohub_launcher.py"" --open"; WorkingDir: "{app}\server"; IconFilename: "{app}\server\windows\retrohub.ico"; Comment: "RetroHub-Server starten und die Einstellungen öffnen"; Components: server
+Name: "{group}\Spieleordner"; Filename: "{code:GetRoot}"; Components: server
 Name: "{group}\RetroHub aktualisieren"; Filename: "{app}\python\python.exe"; Parameters: """{app}\server\windows\update_retrohub.py"""; WorkingDir: "{app}\server"; IconFilename: "{app}\server\windows\retrohub.ico"
-Name: "{group}\RetroHub-Passwort zurücksetzen"; Filename: "{app}\python\python.exe"; Parameters: """{app}\server\windows\reset_password.py"""; WorkingDir: "{app}\server"
+Name: "{group}\RetroHub-Passwort zurücksetzen"; Filename: "{app}\python\python.exe"; Parameters: """{app}\server\windows\reset_password.py"""; WorkingDir: "{app}\server"; Components: server
 Name: "{group}\RetroHub deinstallieren"; Filename: "{uninstallexe}"
-; Beim Anmelden im Hintergrund starten (Symbol im Infobereich)
-Name: "{commonstartup}\RetroHub"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\retrohub_launcher.py"""; WorkingDir: "{app}\server"; IconFilename: "{app}\server\windows\retrohub.ico"
-Name: "{autodesktop}\RetroHub"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\retrohub_launcher.py"" --open"; WorkingDir: "{app}\server"; IconFilename: "{app}\server\windows\retrohub.ico"; Tasks: desktopicon
+; Server beim Anmelden im Hintergrund starten (Symbol im Infobereich)
+Name: "{commonstartup}\RetroHub"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\retrohub_launcher.py"""; WorkingDir: "{app}\server"; IconFilename: "{app}\server\windows\retrohub.ico"; Components: server
+Name: "{autodesktop}\RetroHub spielen"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\player.py"""; WorkingDir: "{app}\server"; IconFilename: "{app}\server\windows\retrohub.ico"; Tasks: desktopicon; Components: player
+Name: "{autodesktop}\RetroHub-Einstellungen"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\retrohub_launcher.py"" --open"; WorkingDir: "{app}\server"; IconFilename: "{app}\server\windows\retrohub.ico"; Tasks: desktopicon; Components: server and not player
 
 [Run]
-Filename: "{app}\python\python.exe"; Parameters: """{app}\server\windows\setup_windows.py"" --root ""{code:GetRoot}"" --share ""{code:GetShare}"" {code:ExtraArgs}"; WorkingDir: "{app}\server"; StatusMsg: "{cm:SetupStatus}"; Flags: waituntilterminated
-Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\retrohub_launcher.py"" --open"; WorkingDir: "{app}\server"; Description: "{cm:StartNow}"; Flags: postinstall nowait runasoriginaluser skipifsilent
+Filename: "{app}\python\python.exe"; Parameters: """{app}\server\windows\setup_windows.py"" --root ""{code:GetRoot}"" --components ""{code:GetComponents}"" --share ""{code:GetShare}"" {code:ExtraArgs}"; WorkingDir: "{app}\server"; StatusMsg: "{cm:SetupStatus}"; Flags: waituntilterminated
+Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\retrohub_launcher.py"" --open"; WorkingDir: "{app}\server"; Description: "{cm:StartNow}"; Flags: postinstall nowait runasoriginaluser skipifsilent; Components: server
+Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\server\windows\player.py"""; WorkingDir: "{app}\server"; Description: "{cm:PlayNow}"; Flags: postinstall nowait runasoriginaluser skipifsilent unchecked; Components: player
 
 [UninstallRun]
 Filename: "{app}\python\python.exe"; Parameters: """{app}\server\windows\setup_windows.py"" --uninstall"; WorkingDir: "{app}\server"; Flags: runhidden waituntilterminated; RunOnceId: "RetroHubCleanup"
@@ -89,6 +110,7 @@ Filename: "{app}\python\python.exe"; Parameters: """{app}\server\windows\setup_w
 Type: filesandordirs; Name: "{app}\server"
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\platform-tools"
+Type: filesandordirs; Name: "{app}\moonlight"
 Type: files; Name: "{app}\retrohub.json"
 
 [Code]
@@ -123,6 +145,25 @@ begin
     Result := DefaultRoot();
 end;
 
+function GetComponents(Param: String): String;
+begin
+  Result := '';
+  if WizardIsComponentSelected('server') then
+    Result := 'server';
+  if WizardIsComponentSelected('player') then
+  begin
+    if Result <> '' then
+      Result := Result + ',';
+    Result := Result + 'player';
+  end;
+end;
+
+{ Den Spieleordner fragt nur der Server ab }
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := Assigned(RootPage) and (PageID = RootPage.ID) and not WizardIsComponentSelected('server');
+end;
+
 function GetShare(Param: String): String;
 begin
   if WizardIsTaskSelected('share') then
@@ -145,10 +186,10 @@ begin
     Result := Result + ' --skip-drivers';
 end;
 
-{ Laufendes RetroHub vor dem Ersetzen der Dateien beenden (PID steht im Spieleordner) }
+{ Laufendes RetroHub (Server, Input-Daemon, Player, Moonlight) vor dem Ersetzen der Dateien beenden }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  PidFile: String;
+  PidFile, AppDir: String;
   Pid: AnsiString;
   Code: Integer;
 begin
@@ -159,6 +200,14 @@ begin
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/PID ' + Trim(String(Pid)) + ' /T /F', '', SW_HIDE,
       ewWaitUntilTerminated, Code);
     DeleteFile(PidFile);
+  end;
+  AppDir := ExpandConstant('{app}');
+  if DirExists(AppDir) then
+  begin
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like ''' +
+      AppDir + '\*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code);
     Sleep(1000);
   end;
 end;

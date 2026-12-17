@@ -4,13 +4,15 @@
  *   stream  – im Stream (Chromium-Kiosk auf dem Server). Gamepads über die Gamepad-API,
  *             Suche über eine Bildschirmtastatur. Spiele starten direkt im laufenden Stream.
  *   browser – zum Ausprobieren am PC/Handy (Tastatur: Pfeile, Enter, Esc, M, F, Bild ↑/↓).
+ *   player  – „RetroHub spielen“ unter Windows: läuft über den Player auf diesem PC, der Spiele
+ *             per Moonlight vom Server holt oder sie direkt startet, wenn der Server hier läuft.
  * ?wsnav=1: zusätzlich Controller-Navigation vom ESP32 über den Server annehmen.
  */
 (() => {
   "use strict";
 
   const params = new URLSearchParams(location.search);
-  const MODE = params.get("mode") === "stream" ? "stream" : "browser";
+  const MODE = ["stream", "player"].includes(params.get("mode")) ? params.get("mode") : "browser";
   const WSNAV = params.get("wsnav") === "1" || params.get("mode") === "app";
   const COLS = 6;
   const RAIL_MIN = 18;
@@ -477,7 +479,7 @@
 
   // ------------------------------------------------------------ Suche
   function openSearch() {
-    if (!document.body.classList.contains("pad") && MODE === "browser") {
+    if (!document.body.classList.contains("pad") && MODE !== "stream") {
       el.search.focus();
       el.search.select();
       state.top = state.topKeys.indexOf("search");
@@ -568,6 +570,10 @@
     if (state.running) items.push(["Laufendes Spiel beenden", stopGame]);
     if (MODE === "stream") items.push(["Stream beenden", stopStream]);
     items.push(["Bibliothek neu laden", () => load(true)]);
+    if (MODE === "player") {
+      items.push(["Anderen RetroHub-Server wählen", () => { location.href = "/player/setup"; }]);
+      items.push(["RetroHub beenden", () => api("/player/api/quit", { method: "POST" }).catch(() => {})]);
+    }
     items.push(["Schließen", () => {}]);
     el.menuTitle.textContent = g ? g.t : "Einstellungen";
     const s = g && state.lib.sysById[g.s];
@@ -642,7 +648,12 @@
     launchTimer = setTimeout(hideLaunch, 15000);
     try {
       const res = await api("/api/launch", { method: "POST", body: { game_id: g.id, mode: "stream" } });
-      if (MODE === "browser") {
+      if (MODE === "player" && res.player === "moonlight") {
+        // Moonlight legt sich gleich im Vollbild darüber; danach ist die Übersicht wieder da
+        el.launchStatus.textContent = "Stream wird gestartet …";
+        clearTimeout(launchTimer);
+        launchTimer = setTimeout(hideLaunch, 8000);
+      } else if (MODE === "browser") {
         el.launchStatus.textContent = res.action === "started"
           ? "Läuft auf dem Server – zu sehen im Stream (Moonlight bzw. RetroHub-App)."
           : `Vorgemerkt – starte in Moonlight die App „${res.moonlight.app_name}“.`;
@@ -671,7 +682,7 @@
     if (running) refreshTile(running);
     const g = currentGame();
     if (g && (g.id === before || g.id === running)) showGame(g);
-    if (running && !el.launch.hidden && MODE === "stream") {
+    if (running && !el.launch.hidden && MODE !== "browser") {
       clearTimeout(launchTimer);
       launchTimer = setTimeout(hideLaunch, 1200);
     }
@@ -702,7 +713,7 @@
     const action = KEYMAP[ev.key];
     if (!action) return;
     ev.preventDefault();
-    if (MODE === "browser") document.body.classList.remove("pad");
+    if (MODE !== "stream") document.body.classList.remove("pad");
     handle(action);
   });
 

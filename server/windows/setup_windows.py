@@ -1,13 +1,15 @@
 """RetroHub für Windows einrichten – läuft mit Administratorrechten aus dem Installer.
 
-  setup_windows.py --root C:\\RetroHub [--share RetroHub] [--cores mesen,snes9x] [--skip-downloads]
+  setup_windows.py --root C:\\RetroHub [--components server,player] [--share RetroHub] [--cores mesen,snes9x]
+                   [--skip-downloads]
   setup_windows.py --update        RetroArch und Cores neu laden (Startmenü „RetroHub aktualisieren“)
   setup_windows.py --stop          laufendes RetroHub beenden (vor Update/Deinstallation)
   setup_windows.py --uninstall     Firewall-Regeln und Freigabe entfernen (Spiele bleiben)
 
-Schritte: Ordner, ViGEmBus-Treiber (virtuelle Controller), Sunshine (Streaming), RetroArch und
+Server: Ordner, ViGEmBus-Treiber (virtuelle Controller), Sunshine (Streaming), RetroArch und
 Cores vom libretro-Buildbot, Fire-TV-App/ESP32-Firmware vom RetroHub-Release, ADB (Fire TV
 wecken), Firewall für Web-Oberfläche und ESP32-Empfänger, auf Wunsch Netzwerkfreigabe.
+Spielen (Player): Moonlight zum Streamen von einem RetroHub-Server.
 Nur Standardbibliothek – läuft mit dem eingebetteten Python.
 """
 from __future__ import annotations
@@ -39,6 +41,9 @@ VIGEM_URL = "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGE
 VIGEM_SHA256 = "89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a"
 SUNSHINE_URL = "https://github.com/LizardByte/Sunshine/releases/latest/download/Sunshine-Windows-AMD64-installer.msi"
 ADB_URL = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+MOONLIGHT_API = "https://api.github.com/repos/moonlight-stream/moonlight-qt/releases/latest"
+MOONLIGHT_FALLBACK = ("https://github.com/moonlight-stream/moonlight-qt/releases/download/v6.2.0/"
+                      "MoonlightPortable-x64-6.2.0.zip")
 DOWNLOADS = ("retrohub-tv.apk", "retrohub-esp32-olimex-poe.bin", "retrohub-esp32-wt32-eth01.bin",
              "retrohub-esp32-wifi.bin", "retrohub-esp32-olimex-poe-app.bin", "retrohub-esp32-wt32-eth01-app.bin",
              "retrohub-esp32-wifi-app.bin")
@@ -339,6 +344,35 @@ def install_adb(tmp: Path) -> None:
         warn(f"ADB nicht geladen ({exc}) – Fire TV wecken geht dann nicht")
 
 
+def install_moonlight(tmp: Path, force: bool = False) -> None:
+    step("Moonlight (Spiele vom RetroHub-Server auf diesem PC streamen)")
+    target = winenv.APP / "moonlight"
+    if (target / "Moonlight.exe").is_file() and not force:
+        ok("schon vorhanden")
+        return
+    url = MOONLIGHT_FALLBACK
+    try:
+        rel = json.loads(fetch_text(MOONLIGHT_API))
+        url = next(a["browser_download_url"] for a in rel.get("assets", [])
+                   if re.fullmatch(r"MoonlightPortable-x64-[\d.]+\.zip", a.get("name", "")))
+    except (urllib.error.URLError, OSError, ValueError, StopIteration):
+        pass  # GitHub-API-Limit o. Ä.: bekannte Version nehmen
+    try:
+        z = download(url, tmp / "moonlight.zip", "Moonlight")
+        out = tmp / "moonlight"
+        with zipfile.ZipFile(z) as zf:
+            zf.extractall(out)
+        exe = next(out.rglob("Moonlight.exe"))
+    except (RuntimeError, zipfile.BadZipFile, StopIteration) as exc:
+        warn(f"Moonlight nicht installiert ({exc}) – Spielen von einem anderen Server geht dann nicht")
+        return
+    # Ohne portable.dat speichert Moonlight Kopplung und Einstellungen je Benutzer (Programme ist schreibgeschützt)
+    (exe.parent / "portable.dat").unlink(missing_ok=True)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.move(str(exe.parent), str(target))
+    ok(f"installiert ({url.rsplit('/', 1)[-1]})")
+
+
 def firewall(remove_only: bool = False) -> None:
     if not remove_only:
         step("Firewall: Web-Oberfläche und ESP32-Empfänger im Heimnetz erlauben")
@@ -390,13 +424,19 @@ def share(root: Path, name: str, remove_only: bool = False) -> None:
 
 
 def stop_running() -> None:
+    """RetroHub, Input-Daemon, Player und Moonlight aus diesem Programmordner beenden
+    (sonst bleiben Dateien beim Aktualisieren oder Deinstallieren gesperrt)."""
     pid_file = winenv.data_dir() / "run" / "launcher.pid"
     try:
-        pid = int(pid_file.read_text("ascii").strip())
+        run(["taskkill", "/PID", str(int(pid_file.read_text("ascii").strip())), "/T", "/F"])
     except (OSError, ValueError):
-        return
-    run(["taskkill", "/PID", str(pid), "/T", "/F"])
+        pass
     pid_file.unlink(missing_ok=True)
+    app = str(winenv.APP).replace("'", "''")
+    script = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{app}\\*' "
+              f"-and $_.ProcessId -ne {os.getpid()} }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force "
+              f"-ErrorAction SilentlyContinue }}")
+    run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
     time.sleep(1)
 
 
@@ -405,6 +445,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="RetroHub für Windows einrichten")
     ap.add_argument("--root", help="Spieleordner (Vorgabe aus retrohub.json oder C:\\RetroHub)")
     ap.add_argument("--share", default=None, help="Name der Netzwerkfreigabe, leer = keine")
+    ap.add_argument("--components", default=None, help="server,player (Vorgabe: wie bei der Installation)")
     ap.add_argument("--cores", default="", help="nur diese Cores (Komma-getrennt)")
     ap.add_argument("--skip-downloads", action="store_true", help="nichts aus dem Internet laden (Tests)")
     ap.add_argument("--skip-drivers", action="store_true", help="ViGEmBus und Sunshine auslassen (Tests)")
@@ -429,6 +470,10 @@ def main() -> int:
         conf["root"] = str(Path(args.root))
     if args.share is not None:
         conf["share"] = args.share.strip()
+    if args.components is not None:
+        conf["components"] = [c.strip() for c in args.components.split(",") if c.strip()]
+    components = conf.get("components") or ["server", "player"]
+    server = "server" in components
     root = Path(conf.get("root") or winenv.DEFAULT_ROOT)
 
     if args.uninstall:
@@ -446,41 +491,49 @@ def main() -> int:
     os.environ["RETROHUB_ROOT"] = str(root)
     data = root / "data"
     env_path = data / "retrohub.env"
+    log_dir = data / "logs" if server else Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "RetroHub"
     try:
-        sys.stdout = Tee(sys.stdout, data / "logs" / "setup.log")
+        sys.stdout = Tee(sys.stdout, log_dir / "setup.log")
     except OSError:
         pass
-    print(f"RetroHub für Windows einrichten – Spieleordner {root}")
+    print(f"RetroHub für Windows einrichten ({', '.join(components)})" + (f" – Spieleordner {root}" if server else ""))
 
-    make_folders(root, set_rights=not args.update)
-    env = winenv.read_env(env_path)
     with tempfile.TemporaryDirectory(prefix="retrohub-") as t:
         tmp = Path(t)
-        if not args.skip_drivers and not args.update:
-            install_vigem(tmp)
-            install_sunshine(tmp, env)
-        if not args.skip_downloads:
-            from retrohub.systems import all_core_ids
-            cores = [c.strip() for c in args.cores.split(",") if c.strip()] or all_core_ids()
-            install_retroarch(data, tmp, force=args.update)
-            install_cores(data, tmp, cores, force=args.update)
-            install_info(data, tmp)
-            install_downloads(data)
+        if server:
+            make_folders(root, set_rights=not args.update)
+            env = winenv.read_env(env_path)
+            if not args.skip_drivers and not args.update:
+                install_vigem(tmp)
+                install_sunshine(tmp, env)
+            if not args.skip_downloads:
+                from retrohub.systems import all_core_ids
+                cores = [c.strip() for c in args.cores.split(",") if c.strip()] or all_core_ids()
+                install_retroarch(data, tmp, force=args.update)
+                install_cores(data, tmp, cores, force=args.update)
+                install_info(data, tmp)
+                install_downloads(data)
+                if not args.update:
+                    install_adb(tmp)
             if not args.update:
-                install_adb(tmp)
-    if not args.update:
-        firewall()
-        share(root, conf.get("share", ""))
-    env.setdefault("RETROHUB_PADS", "4")
-    env.setdefault("RETROHUB_UDP_PORT", "48200")
-    winenv.write_env(env_path, env)
-    if not args.update:
-        run(["icacls", str(env_path), "/grant", f"{USERS_SID}:M", "/Q"])
+                firewall()
+                share(root, conf.get("share", ""))
+            env.setdefault("RETROHUB_PADS", "4")
+            env.setdefault("RETROHUB_UDP_PORT", "48200")
+            winenv.write_env(env_path, env)
+            if not args.update:
+                run(["icacls", str(env_path), "/grant", f"{USERS_SID}:M", "/Q"])
+        if "player" in components and not args.skip_downloads and not args.update:
+            install_moonlight(tmp)
 
     print("\nFertig." if not warnings else f"\nFertig – mit {len(warnings)} Hinweis(en):")
     for w in warnings:
         print(f"  - {w}")
-    print(f"\nRetroHub öffnen: http://localhost:{winenv.HTTP_PORT}/admin/   Spiele nach {root}\\roms\\<konsole> kopieren.")
+    if server:
+        print(f"\nRetroHub öffnen: http://localhost:{winenv.HTTP_PORT}/admin/   "
+              f"Spiele nach {root}\\roms\\<konsole> kopieren.")
+    if "player" in components:
+        print("Spielen: im Startmenü „RetroHub spielen“.")
     if args.pause:
         input("\nEnter drücken zum Schließen …")
     return 0

@@ -311,7 +311,7 @@ def make_pad(index: int, on_rumble, dry_run: bool = False):
     return WinPad(index, on_rumble, dry_run) if WINDOWS else VirtualPad(index, on_rumble, dry_run)
 
 
-def driver_status(dry_run: bool) -> dict:
+def driver_status(dry_run: bool, pads: list | None = None) -> dict:
     """Für die Diagnose: virtuelle Pads möglich?"""
     if dry_run:
         return {"ok": False, "name": "keiner", "detail": "Testbetrieb ohne virtuelle Pads"}
@@ -319,7 +319,13 @@ def driver_status(dry_run: bool) -> dict:
         if vg is None:
             hint = "ViGEmBus-Treiber fehlt – RetroHub-Installer erneut ausführen"
             return {"ok": False, "name": "ViGEmBus", "detail": f"{hint} ({VIGEM_ERROR})" if VIGEM_ERROR else hint}
-        return {"ok": True, "name": "ViGEmBus", "detail": "bereit"}
+        failed = next((p.error for p in pads or [] if getattr(p, "error", None)), None)
+        if failed:
+            # Typisch direkt nach der Treiber-Installation: erst nach einem Neustart von Windows nutzbar
+            return {"ok": False, "name": "ViGEmBus",
+                    "detail": f"Treiber da, aber kein virtuelles Pad möglich ({failed}) – Windows neu starten"}
+        active = sum(1 for p in pads or [] if p.ui is not None)
+        return {"ok": True, "name": "ViGEmBus", "detail": f"bereit, {active} Pad(s) angeschlossen"}
     return {"ok": UInput is not None, "name": "uinput", "detail": "bereit" if UInput is not None else "python3-evdev fehlt"}
 
 
@@ -876,7 +882,7 @@ class Daemon(asyncio.DatagramProtocol):
                                 for c in esp.controllers.values() if c.pad == p.index), None)}
                 for p in self.pads]
         return {"type": "status", "esp32": esps, "pads": pads, "capture": self.cfg["capture"],
-                "driver": driver_status(self.dry_run)}
+                "driver": driver_status(self.dry_run, self.pads)}
 
     # ---------- Steuer-Socket ----------
     def _broadcast(self, msg: dict) -> None:

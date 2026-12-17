@@ -53,6 +53,9 @@ $share = net share RetroHub 2>&1
 Check "Netzwerkfreigabe" ($LASTEXITCODE -eq 0) -Soft
 Check "ViGEmBus-Treiber" ((sc.exe query ViGEmBus | Out-String) -match "STATE") -Soft
 Check "Sunshine" (Test-Path "$env:ProgramFiles\Sunshine\sunshine.exe") -Soft
+Check "Moonlight (für „RetroHub spielen“)" (Test-Path "$app\moonlight\Moonlight.exe")
+Check "Kein portable.dat (Einstellungen je Benutzer)" (-not (Test-Path "$app\moonlight\portable.dat"))
+Check "Startmenü „RetroHub spielen“" (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RetroHub\RetroHub spielen.lnk")
 
 # ------------------------------------------------------------------ Testspiel (selbst gebaut, frei)
 Section "Testspiel anlegen"
@@ -124,7 +127,10 @@ Check "ESP32 gemeldet" (@($ctl.esp32).Count -ge 1)
 $c = @($ctl.esp32)[0].controllers | Select-Object -First 1
 Check "Controller verbunden" ($null -ne $c -and $c.pad -eq 1) "(Spieler $($c.pad))"
 $pad1 = @($ctl.pads) | Where-Object { $_.pad -eq 1 }
-Check "Virtuelles Xbox-Pad angeschlossen" ([bool]$pad1.active) -Soft:(!$vigem)
+# Windows Server (Runner) unterstützt ViGEmBus offiziell nicht – auf echten PCs muss das klappen
+Check "Virtuelles Xbox-Pad angeschlossen" ([bool]$pad1.active) -Soft
+$drv = (Invoke-RestMethod "$api/api/diagnostics") | Where-Object { $_.name -like "ViGEmBus*" }
+Write-Host "  Treiberstatus: $($drv.detail)"
 Stop-Process -Id $fake.Id -Force -ErrorAction SilentlyContinue
 
 # ------------------------------------------------------------------ Spielstart (Software-Grafik des Runners)
@@ -145,13 +151,42 @@ if ($game) {
     Tail "$root\data\logs\retroarch.log" 25
 }
 
+# ------------------------------------------------------------------ „RetroHub spielen“ (ohne Fenster)
+Section "RetroHub spielen (Player)"
+$player = Start-Process "$app\python\pythonw.exe" -WorkingDirectory "$app\server" -PassThru `
+    -ArgumentList "`"$app\server\windows\player.py`"", "--headless"
+$pstate = $null
+for ($i = 0; $i -lt 30 -and -not $pstate; $i++) {
+    try { $pstate = Invoke-RestMethod "http://127.0.0.1:8788/player/api/state" -TimeoutSec 2 } catch { Start-Sleep 1 }
+}
+Check "Player antwortet" ($null -ne $pstate)
+if ($pstate) {
+    Check "Player nimmt den Server auf diesem PC" ($pstate.server -like "127.0.0.1:8787" -and $pstate.local) "($($pstate.server))"
+    Check "Moonlight gefunden" ([bool]$pstate.moonlight)
+    $lib = Invoke-RestMethod "http://127.0.0.1:8788/api/tv/library"
+    Check "Bibliothek über den Player" (@($lib.games).Count -ge 1) "($(@($lib.games).Count) Spiele)"
+    $page = Invoke-WebRequest "http://127.0.0.1:8788/couch/?mode=player" -UseBasicParsing
+    Check "Oberfläche über den Player" ($page.StatusCode -eq 200)
+    $found = Invoke-RestMethod "http://127.0.0.1:8788/player/api/discover" -TimeoutSec 60
+    Check "Suche findet den Server" ([bool]($found | Where-Object { $_.local })) "($(@($found).Count) gefunden)"
+    if ($game) {
+        $r = Invoke-RestMethod "http://127.0.0.1:8788/api/launch" -Method Post -ContentType "application/json" `
+            -Body (@{ game_id = $game.id } | ConvertTo-Json)
+        Check "Spielstart über den Player: direkt auf diesem PC" ($r.player -eq "local") "($($r.action))"
+        Start-Sleep 6
+        Invoke-RestMethod "$api/api/session/stop-game" -Method Post | Out-Null
+    }
+}
+Stop-Process -Id $player.Id -Force -ErrorAction SilentlyContinue
+Tail "$env:LOCALAPPDATA\RetroHub\player.log" 15
+
 # ------------------------------------------------------------------ Logs, Beenden, Deinstallieren
 Section "Logs"
 Tail "$root\data\logs\retrohub.log" 40
 Tail "$root\data\logs\inputd.log" 20
 
 Section "Deinstallieren"
-Stop-Process -Id $launcher.Id -Force -ErrorAction SilentlyContinue
+# Wie ein Update: der Deinstaller muss laufendes RetroHub (samt Input-Daemon) selbst beenden
 $u = Start-Process "$app\unins000.exe" -Wait -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
 Check "Deinstallation" ($u.ExitCode -eq 0)
 Start-Sleep 3
@@ -159,6 +194,7 @@ netsh advfirewall firewall show rule name="RetroHub ESP32-Empfänger" | Out-Null
 Check "Firewall-Regel entfernt" ($LASTEXITCODE -ne 0)
 Check "Spiele bleiben erhalten" (Test-Path "$root\roms\nes\RetroHub Test (World).nes")
 Check "Programmordner entfernt" (-not (Test-Path "$app\server"))
+Check "Moonlight entfernt" (-not (Test-Path "$app\moonlight"))
 
 Write-Host ""
 if ($script:soft.Count) { Write-Host "Hinweise (kein Fehler): $($script:soft -join ', ')" -ForegroundColor Yellow }

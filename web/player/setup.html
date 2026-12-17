@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RetroHub spielen</title>
+  <link rel="icon" href="/couch/icon-192.png">
+  <link rel="stylesheet" href="/shared/fonts.css">
+  <style>
+    :root {
+      --u: min(calc(100vw / 960), calc(100vh / 540));
+      --text: #fff; --text-2: rgba(255, 255, 255, .76); --text-3: rgba(255, 255, 255, .52);
+      --glass: rgba(255, 255, 255, .11); --glass-strong: rgba(255, 255, 255, .18);
+      --stroke: rgba(255, 255, 255, .24); --focus: rgba(255, 255, 255, .96);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      font-family: "Archivo", system-ui, sans-serif; font-weight: 480; color: var(--text);
+      background: linear-gradient(135deg, #1b1530, #0b0d16 55%, #04050a); -webkit-font-smoothing: antialiased;
+      display: grid; place-items: center;
+    }
+    button, input { font: inherit; color: inherit; }
+    main { width: min(calc(560 * var(--u)), 92vw); }
+    .brand { display: flex; align-items: center; gap: calc(10 * var(--u)); font-weight: 720; font-stretch: 112%;
+             font-size: calc(15 * var(--u)); letter-spacing: .01em; color: var(--text-2); }
+    .brand img { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
+    h1 { font-size: calc(30 * var(--u)); font-weight: 760; font-stretch: 108%; line-height: 1.1;
+         margin: calc(18 * var(--u)) 0 calc(6 * var(--u)); }
+    p { margin: 0 0 calc(18 * var(--u)); color: var(--text-2); font-size: calc(13 * var(--u)); line-height: 1.5; }
+    .list { display: grid; gap: calc(8 * var(--u)); margin-bottom: calc(18 * var(--u)); }
+    .srv, .go {
+      display: flex; align-items: center; gap: calc(12 * var(--u)); width: 100%; text-align: left; cursor: pointer;
+      padding: calc(12 * var(--u)) calc(14 * var(--u)); border-radius: calc(12 * var(--u));
+      background: var(--glass); border: calc(1.5 * var(--u)) solid var(--stroke); font-size: calc(14 * var(--u));
+      transition: transform .15s ease, background .15s ease;
+    }
+    .srv:focus-visible, .go:focus-visible, .srv:hover, .go:hover { outline: none; background: var(--glass-strong); }
+    .srv:focus-visible, .go:focus-visible { border-color: var(--focus); transform: scale(1.02); }
+    .srv b { font-weight: 700; }
+    .srv span { color: var(--text-3); margin-left: auto; font-size: calc(12 * var(--u)); }
+    .note { color: var(--text-3); font-size: calc(12 * var(--u)); padding: calc(6 * var(--u)) 0; }
+    form { display: flex; gap: calc(8 * var(--u)); }
+    input {
+      flex: 1; min-width: 0; padding: calc(11 * var(--u)) calc(14 * var(--u)); border-radius: calc(12 * var(--u));
+      background: rgba(0, 0, 0, .35); border: calc(1.5 * var(--u)) solid var(--stroke); font-size: calc(14 * var(--u));
+    }
+    input:focus { outline: none; border-color: var(--focus); }
+    .go { width: auto; justify-content: center; font-weight: 700; background: #fff; color: #15171d; border-color: #fff; }
+    .go:hover, .go:focus-visible { background: #fff; }
+    .err { color: #ff8a7a; min-height: 1.5em; margin-top: calc(10 * var(--u)); font-size: calc(13 * var(--u)); }
+    label { display: block; color: var(--text-3); font-size: calc(12 * var(--u)); margin-bottom: calc(6 * var(--u)); }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand"><img src="/couch/mark.png" alt="">RetroHub</div>
+    <h1>Mit welchem RetroHub spielst du?</h1>
+    <p>RetroHub sucht im Heimnetz nach Servern. Läuft der Server auf diesem PC, starten die Spiele direkt hier, sonst kommen sie per Stream.</p>
+    <div class="list" id="list"><div class="note" id="searching">Suche im Heimnetz …</div></div>
+    <label for="addr">Oder Adresse eingeben</label>
+    <form id="form">
+      <input id="addr" placeholder="z. B. 192.168.178.40" autocomplete="off" spellcheck="false">
+      <button class="go" type="submit">Verbinden</button>
+    </form>
+    <div class="err" id="err" role="alert"></div>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+      async function connect(address) {
+        $("err").textContent = "";
+        try {
+          const r = await fetch("/player/api/server", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                       body: JSON.stringify({ address }) });
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.detail || `Fehler ${r.status}`);
+          location.href = "/couch/?mode=player";
+        } catch (e) {
+          $("err").textContent = e.message;
+        }
+      }
+
+      async function discover() {
+        try {
+          const [state, found] = await Promise.all([fetch("/player/api/state").then((r) => r.json()),
+                                                    fetch("/player/api/discover").then((r) => r.json())]);
+          if (state.server) $("addr").value = state.server;
+          const list = $("list");
+          list.innerHTML = found.length ? found.map((s) => `<button class="srv" type="button" data-addr="${esc(s.address)}">
+              <b>${esc(s.name)}</b>${s.local ? " (dieser PC)" : ""}<span>${esc(s.address)} · ${esc(s.version)}</span></button>`).join("")
+            : '<div class="note">Kein RetroHub gefunden. Gib die Adresse unten ein.</div>';
+          list.querySelectorAll(".srv").forEach((b) => { b.onclick = () => connect(b.dataset.addr); });
+          (list.querySelector(".srv") || $("addr")).focus();
+        } catch (e) {
+          $("list").innerHTML = '<div class="note">Suche nicht möglich.</div>';
+        }
+      }
+
+      $("form").onsubmit = (ev) => { ev.preventDefault(); connect($("addr").value.trim()); };
+
+      // Mit dem Controller: Steuerkreuz/Stick wählt, A verbindet
+      const focusables = () => [...document.querySelectorAll(".srv, #addr, .go")];
+      function move(d) {
+        const f = focusables(), i = f.indexOf(document.activeElement);
+        (f[Math.max(0, Math.min(f.length - 1, i + d))] || f[0]).focus();
+      }
+      const held = {};
+      (function poll() {
+        for (const p of (navigator.getGamepads ? navigator.getGamepads() : [])) {
+          if (!p) continue;
+          const now = { up: p.buttons[12]?.pressed || p.axes[1] < -0.55, down: p.buttons[13]?.pressed || p.axes[1] > 0.55,
+                        ok: p.buttons[0]?.pressed };
+          for (const [k, v] of Object.entries(now)) {
+            if (v && !held[k]) {
+              if (k === "ok") document.activeElement?.click?.();
+              else move(k === "up" ? -1 : 1);
+            }
+            held[k] = v;
+          }
+        }
+        requestAnimationFrame(poll);
+      })();
+
+      discover();
+    })();
+  </script>
+</body>
+</html>

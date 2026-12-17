@@ -116,13 +116,18 @@ jobs:
         with:
           name: windows
           path: dist/RetroHub-Setup.exe
+      - name: Testprotokolle einsammeln
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force test-logs | Out-Null
+          Copy-Item C:\RHTest\data\logs\* test-logs -ErrorAction SilentlyContinue
+          Copy-Item "$env:RUNNER_TEMP\retrohub-setup.log" test-logs -ErrorAction SilentlyContinue
+          Copy-Item "$env:LOCALAPPDATA\RetroHub\player.log" test-logs -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: windows-test-logs
-          path: |
-            C:\RHTest\data\logs\
-            ${{ runner.temp }}\retrohub-setup.log
+          path: test-logs/
           if-no-files-found: ignore
 
   release:
