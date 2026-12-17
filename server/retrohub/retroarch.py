@@ -221,6 +221,7 @@ def write_base_config(settings) -> Path:
         "input_menu_toggle_gamepad_combo": "0",
         "quit_press_twice": True,
         "pause_nonactive": False,
+        "ui_menubar_enable": False,   # Windows: keine Menüleiste im Fenster (Alt würde sie öffnen)
         # Menü / Oberfläche
         "menu_driver": "ozone" if (assets / "ozone").is_dir() else "rgui",
         "assets_directory": str(assets),

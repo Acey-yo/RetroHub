@@ -155,7 +155,18 @@ Stop-Process -Id $fake.Id -Force -ErrorAction SilentlyContinue
 
 # ------------------------------------------------------------------ Spielstart (Software-Grafik des Runners)
 Section "Spielstart"
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class FG {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+}
+"@
+function ForegroundPid { $fp = [uint32]0; [FG]::GetWindowThreadProcessId([FG]::GetForegroundWindow(), [ref]$fp) | Out-Null; return $fp }
 if ($game) {
+    # Ein anderes Fenster liegt vorn (wie der Player oder ein Browser) – RetroArch muss trotzdem nach vorn
+    $note = Start-Process notepad -PassThru
+    Start-Sleep 2
     Invoke-RestMethod "$api/api/settings" -Method Put -ContentType "application/json" `
         -Body '{"retroarch": {"video_driver": "d3d11"}}' | Out-Null
     $r = Invoke-RestMethod "$api/api/launch" -Method Post -ContentType "application/json" `
@@ -164,6 +175,11 @@ if ($game) {
     Start-Sleep 8
     $s = Invoke-RestMethod "$api/api/session"
     Check "RetroArch läuft" ($s.state -eq "playing") "($($s.state))" -Soft
+    $ra = Get-Process retroarch -ErrorAction SilentlyContinue | Select-Object -First 1
+    $fp = ForegroundPid
+    $fname = (Get-Process -Id $fp -ErrorAction SilentlyContinue).ProcessName
+    Check "RetroArch liegt im Vordergrund" ($ra -and $fp -eq $ra.Id) "(vorn: $fname)" -Soft
+    Stop-Process -Id $note.Id -Force -ErrorAction SilentlyContinue
     Invoke-RestMethod "$api/api/session/stop-game" -Method Post | Out-Null
     Start-Sleep 4
     $s = Invoke-RestMethod "$api/api/session"

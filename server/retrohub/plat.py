@@ -136,3 +136,100 @@ FONTS = (
 # Hinweis in Fehlermeldungen, wie man Fehlendes nachlädt
 UPDATE_HINT = ("im Startmenü „RetroHub aktualisieren“ ausführen" if WINDOWS
                else "im Container retrohub-update ausführen")
+
+
+# ---------------------------------------------------------------- Fenster nach vorn (Windows)
+def bring_to_front(pid: int, timeout: float = 20.0) -> bool:
+    """Das Fenster eines gerade gestarteten Programms (RetroArch, Launcher) in den Vordergrund holen.
+
+    RetroHub startet Programme aus dem Hintergrund. Windows lässt solche Fenster nicht nach vorn
+    („Fokusdiebstahl-Schutz“) – das Spiel läge sonst hinter dem Player bzw. dem Launcher im Stream.
+    Wartet, bis das Fenster da ist, und hält es kurz vorn (RetroArch baut es beim Start ggf. neu auf).
+    Blockiert: in einem Thread aufrufen."""
+    if not WINDOWS:
+        return False
+    import ctypes
+    import time
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32")
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindow.restype = wintypes.HWND
+    user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    for name in ("IsWindowVisible", "IsIconic", "BringWindowToTop", "SetForegroundWindow"):
+        getattr(user32, name).argtypes = [wintypes.HWND]
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def owner(hwnd) -> int:
+        p = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
+        return p.value
+
+    def window_of(target: int):
+        found = []
+
+        def cb(hwnd, _lparam):
+            # sichtbares Hauptfenster (kein Unterfenster) des Prozesses
+            if owner(hwnd) == target and user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):
+                found.append(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(enum_proc(cb), 0)
+        return found[0] if found else None
+
+    class _Mouse(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+    class _Input(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("mi", _Mouse)]  # 40 Bytes wie INPUT unter 64 Bit
+
+    def force(hwnd) -> None:
+        msg = wintypes.MSG()
+        user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)  # Nachrichtenschlange für diesen Thread
+        fg = user32.GetForegroundWindow()
+        me = kernel32.GetCurrentThreadId()
+        fg_thread = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+        attached = bool(fg_thread and fg_thread != me and user32.AttachThreadInput(me, fg_thread, True))
+        try:
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(me, fg_thread, False)
+        if user32.GetForegroundWindow() == hwnd:
+            return
+        # Eigene (leere) Eingabe hebt die Sperre auf: erst eine Mausbewegung um 0 Pixel, dann Alt
+        inp = _Input(type=0, mi=_Mouse(0, 0, 0, 0x0001, 0, 0))  # INPUT_MOUSE, MOUSEEVENTF_MOVE
+        user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
+        if user32.SetForegroundWindow(hwnd) and user32.GetForegroundWindow() == hwnd:
+            return
+        user32.keybd_event(0x12, 0, 0, 0)        # Alt drücken …
+        user32.keybd_event(0x12, 0, 0x0002, 0)   # … und loslassen
+        user32.SetForegroundWindow(hwnd)
+
+    deadline = time.monotonic() + timeout
+    stable = 0
+    while time.monotonic() < deadline:
+        hwnd = window_of(pid)
+        if hwnd:
+            fg = user32.GetForegroundWindow()
+            if fg and owner(fg) == pid:
+                stable += 1
+                if stable >= 4:  # gut eine Sekunde lang vorn
+                    return True
+            else:
+                stable = 0
+                try:
+                    force(hwnd)
+                except OSError:
+                    pass
+        time.sleep(0.3)
+    return False

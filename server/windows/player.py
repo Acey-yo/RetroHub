@@ -206,6 +206,31 @@ class Player:
         log.info("Moonlight: %s", " ".join(args[1:]))
         self.moonlight = subprocess.Popen(args)
 
+    # ---------- Spiel auf diesem PC: danach die Übersicht wieder nach vorn ----------
+    def watch_local_game(self) -> None:
+        """Nach dem Spiel liegt sonst evtl. ein anderes Fenster vorn statt der Übersicht."""
+        self._watch_id = getattr(self, "_watch_id", 0) + 1
+        my_id = self._watch_id
+
+        def run():
+            seen_playing = False
+            for _ in range(60 * 60 * 12):
+                if my_id != self._watch_id:
+                    return  # neues Spiel, neuer Beobachter
+                try:
+                    state = httpx.get(f"{self.base}/api/session", timeout=5).json().get("state")
+                except (httpx.HTTPError, ValueError):
+                    state = None
+                if state == "playing":
+                    seen_playing = True
+                elif seen_playing and state is not None:
+                    if self.browser and self.browser.poll() is None:
+                        plat.bring_to_front(self.browser.pid, timeout=5)
+                    return
+                time.sleep(1)
+
+        threading.Thread(target=run, daemon=True).start()
+
     # ---------- Beenden ----------
     def shutdown(self) -> None:
         if self.browser and self.browser.poll() is None:
@@ -335,6 +360,7 @@ async def launch(request: Request):
     if r.status_code == 200:
         if player.local:
             data["player"] = "local"
+            player.watch_local_game()
         else:
             app_name = (data.get("moonlight") or {}).get("app_name") or "RetroHub"
             try:

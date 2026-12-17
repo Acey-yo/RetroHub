@@ -222,6 +222,7 @@ class SessionManager:
         self.game_from_app = from_app
         self.game_proc = await spawn("RetroArch", argv, session_env(), self.log_dir / "retroarch.log")
         self._watch(self._watch_game(self.game_proc, game))
+        self._to_front(self.game_proc)
         await self._notify()
 
     async def stop_game(self) -> None:
@@ -277,6 +278,7 @@ class SessionManager:
             argv.append("--no-sandbox")
         self.launcher = await spawn("Launcher", argv, session_env(), self.log_dir / "launcher.log")
         self._watch(self._watch_launcher(self.launcher))
+        self._to_front(self.launcher)
         await self._notify()
 
     # ---------- Überwachung ----------
@@ -314,9 +316,16 @@ class SessionManager:
                 await self.start_launcher(self.stream_system)
         await self._notify()
 
+    @staticmethod
+    def _to_front(proc: Proc | None) -> None:
+        """Windows: Fenster eines aus dem Hintergrund gestarteten Programms nach vorn holen."""
+        if plat.WINDOWS and proc and not FAKE:
+            asyncio.get_running_loop().run_in_executor(None, plat.bring_to_front, proc.proc.pid)
+
     def _focus_launcher(self) -> None:
         if plat.WINDOWS:
-            return  # der Kiosk-Browser liegt im Vollbild schon oben, sobald RetroArch weg ist
+            self._to_front(self.launcher)
+            return
         swaymsg = shutil.which("swaymsg")
         if swaymsg and not FAKE:
             env = session_env()
