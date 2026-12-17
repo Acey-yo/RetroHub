@@ -53,9 +53,9 @@ $share = net share RetroHub 2>&1
 Check "Netzwerkfreigabe" ($LASTEXITCODE -eq 0) -Soft
 Check "ViGEmBus-Treiber" ((sc.exe query ViGEmBus | Out-String) -match "STATE") -Soft
 Check "Sunshine" (Test-Path "$env:ProgramFiles\Sunshine\sunshine.exe") -Soft
-Check "Moonlight (für „RetroHub spielen“)" (Test-Path "$app\moonlight\Moonlight.exe")
+Check "Moonlight (für 'RetroHub spielen')" (Test-Path "$app\moonlight\Moonlight.exe")
 Check "Kein portable.dat (Einstellungen je Benutzer)" (-not (Test-Path "$app\moonlight\portable.dat"))
-Check "Startmenü „RetroHub spielen“" (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RetroHub\RetroHub spielen.lnk")
+Check "Startmenü 'RetroHub spielen'" (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RetroHub\RetroHub spielen.lnk")
 
 # ------------------------------------------------------------------ Testspiel (selbst gebaut, frei)
 Section "Testspiel anlegen"
@@ -110,7 +110,7 @@ if ($sun.online) {
         Start-Sleep 2
     }
     Write-Host "  Apps: $($apps.apps.name -join ', ')"
-    Check "Sunshine-App „RetroHub“ angelegt" ($apps.apps.name -contains "RetroHub")
+    Check "Sunshine-App 'RetroHub' angelegt" ($apps.apps.name -contains "RetroHub")
     $cmd = ($apps.apps | Where-Object { $_.name -eq "RetroHub" }).cmd
     Check "Startbefehl zeigt auf pythonw" ($cmd -like "*pythonw.exe*retrohub-session*") $cmd
 }
@@ -151,7 +151,7 @@ if ($game) {
     Tail "$root\data\logs\retroarch.log" 25
 }
 
-# ------------------------------------------------------------------ „RetroHub spielen“ (ohne Fenster)
+# ------------------------------------------------------------------ 'RetroHub spielen' (ohne Fenster)
 Section "RetroHub spielen (Player)"
 $player = Start-Process "$app\python\pythonw.exe" -WorkingDirectory "$app\server" -PassThru `
     -ArgumentList "`"$app\server\windows\player.py`"", "--headless"

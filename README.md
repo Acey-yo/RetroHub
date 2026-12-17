@@ -1,7 +1,8 @@
 # RetroHub
 
 Retro-Spiele (NES, SNES, N64, PlayStation, Mega Drive, GBA …) laufen in einem Container auf dem
-Proxmox-Server und werden per Moonlight-Protokoll auf den Fernseher gestreamt. Auf dem TV wählst du
+Proxmox-Server – oder auf einem Windows-PC, siehe [RetroHub für Windows](#retrohub-für-windows) –
+und werden per Moonlight-Protokoll auf den Fernseher gestreamt. Auf dem TV wählst du
 Konsole und Spiel in einer eigenen Oberfläche, die Controller hängen per Bluetooth an einem ESP32 in
 Sofanähe statt am Fire TV.
 
@@ -31,6 +32,7 @@ Sofanähe statt am Fire TV.
 | Proxmox-Skripte und Installer | `proxmox/`, `server/install.sh` | geschrieben, **noch nicht auf echter Hardware gelaufen** |
 | ESP32-Firmware (Bluepad32) | `firmware/` | wird von GitHub Actions gebaut; Flash-Seite unter acey-yo.github.io/RetroHub |
 | Fire-TV-App (Moonlight 12.2 + RetroHub-Startseite, Java) | `tvapp/` | wird von GitHub Actions gebaut und im Release veröffentlicht |
+| RetroHub für Windows (Installer, Server, „RetroHub spielen“) | `server/windows/` | wird von GitHub Actions gebaut, auf einem Windows-Runner installiert und geprüft |
 
 ## Was du brauchst
 
@@ -133,6 +135,47 @@ halten; Switch Pro: Sync-Knopf. Außerhalb des Fensters verbinden sich nur schon
 Auf derselben Seite: Akku (mit Blitz, wenn er am Kabel lädt), Name, fester Spieler, Stick-Totzone, Stick-Empfindlichkeit,
 Trigger-Schwelle, Vibrationsstärke und Tastenbelegung je Controller sowie *Controller entfernen*.
 
+## RetroHub für Windows
+
+Ohne Proxmox geht es auch mit einem Windows-PC (Windows 10/11, 64 Bit), der nebenbei ganz normal
+benutzt wird. `RetroHub-Setup.exe` liegt in jedem [Release](https://github.com/Acey-yo/RetroHub/releases/latest).
+Der Installer fragt nach der Art der Installation:
+
+| Auswahl | Wofür |
+|---|---|
+| **Server und Spielen** | Der PC stellt die Spiele bereit, streamt zum Fire TV und du kannst auch direkt an ihm spielen |
+| **Nur Server** | wie der Proxmox-Container: Spiele bereitstellen, zum Fire TV streamen, ESP32-Empfänger |
+| **Nur Spielen** | RetroHub läuft schon woanders (z. B. auf Proxmox) – dieser PC holt die Spiele per Stream |
+
+Was der Installer einrichtet (Server):
+
+- **Spieleordner** (Vorgabe `C:\RetroHub`): `roms\<konsole>`, `bios`, `saves`. Auf Wunsch als
+  Netzwerkfreigabe `\\<PC>\RetroHub`, damit du Spiele vom NAS oder einem anderen Rechner kopieren kannst.
+- **ViGEmBus**: Treiber für virtuelle Xbox-Controller. Ein Pad gibt es nur, solange ein Controller
+  über den ESP32-Empfänger spielt – Spiele auf dem PC sehen sonst keine zusätzlichen Controller.
+- **Sunshine** (Streaming zum Fire TV). War Sunshine schon installiert, bleibt dessen Passwort; trag
+  es dann in RetroHub unter *Stream → Sunshine-Zugang* ein.
+- **RetroArch und die Cores** vom libretro-Buildbot, die Fire-TV-App und die ESP32-Firmware aus dem
+  Release, ADB zum Wecken des Fire TV.
+- **Firewall**: Web-Oberfläche (TCP 8787, 80) und ESP32-Empfänger (UDP 48200), nur aus dem Heimnetz.
+- **Autostart**: RetroHub startet beim Anmelden im Hintergrund (Symbol im Infobereich: Einstellungen,
+  Spieleordner, Logs, Beenden). Einstellungen unter `http://localhost:8787/admin/`.
+
+**RetroHub spielen** (Startmenü) zeigt dieselbe Oberfläche wie auf dem Fire TV im Vollbild, bedienbar
+mit Controller, Tastatur oder Maus. Läuft der Server auf demselben PC, startet das Spiel direkt; sonst
+kommt es per Moonlight (wird mitinstalliert) vom Server, und beim ersten Mal koppelt sich Moonlight
+von selbst mit Sunshine. Den Server sucht RetroHub im Heimnetz; über das Menü kannst du ihn wechseln.
+
+Startmenü außerdem: *RetroHub aktualisieren* (lädt den neuesten Installer, sonst RetroArch und Cores
+neu), *RetroHub-Passwort zurücksetzen*, *Spieleordner*. Deinstallieren lässt den Spieleordner stehen.
+
+Unterschiede zum Container: Gestreamt wird der Bildschirm des PCs (Sunshine wählt den Encoder der
+Grafikkarte selbst); wer gerade am PC sitzt, sieht das Spiel mit. Der PC muss an, angemeldet und
+entsperrt sein – im Energiesparmodus findet ihn der Fire TV nicht, und gesperrt zeigt der Stream nur
+den Sperrbildschirm. Wurde ViGEmBus gerade erst
+installiert, braucht Windows eventuell einen Neustart, bevor die ESP32-Controller im Spiel ankommen –
+die *Übersicht* in den Einstellungen sagt es dann.
+
 ## Bedienung
 
 **Auswahl (TV-App und im Stream)** – Tastensymbole nach Position, gilt für Xbox, PlayStation und Switch:
@@ -219,6 +262,7 @@ site/               Flash-Seite für den ESP32 (GitHub Pages)
 .github/workflows/  baut APK und Firmware, Release bei Tags, Flash-Seite
 server/
   install.sh        Installer im Container
+  windows/          RetroHub für Windows: Installer (Inno Setup), Einrichtung, Starter, Player
   retrohub/         Python-Dienst (FastAPI)
   inputd/           Input-Daemon (läuft als root)
   bin/              retrohub-session (von Sunshine gestartet)
