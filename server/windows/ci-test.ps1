@@ -99,6 +99,11 @@ Section "Sunshine"
 $sun = Invoke-RestMethod "$api/api/sunshine/status"
 Write-Host ($sun | ConvertTo-Json -Depth 4 -Compress)
 Check "Sunshine erreichbar" ([bool]$sun.online) -Soft
+if (-not $sun.online) {
+    # Zur Einordnung: läuft der Dienst? (Auf Runnern ohne angemeldeten Benutzer startet Sunshine oft nicht)
+    sc.exe query SunshineService | Out-String | Write-Host
+    Tail "$env:ProgramFiles\Sunshine\config\sunshine.log" 25
+}
 if ($sun.online) {
     $envFile = Get-Content "$root\data\retrohub.env" -Raw | ConvertFrom-StringData
     $pair = "$($envFile.SUNSHINE_USER):$($envFile.SUNSHINE_PASSWORD)"

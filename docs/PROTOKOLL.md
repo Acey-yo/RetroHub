@@ -74,7 +74,7 @@ Firmware vor 1.3 hatte nur einen – auf 1.3 muss deshalb einmal per USB geflash
 
 ## Server-intern
 
-Der Input-Daemon bietet unter `/run/retrohub/inputd.sock` JSON-Zeilen an:
+Der Input-Daemon bietet unter `/run/retrohub/inputd.sock` (Windows: TCP `127.0.0.1:48201`) JSON-Zeilen an:
 
 - ausgehend: `{"type":"status","esp32":[…],"pads":[…],"capture":false}` (je ESP32 auch `known` und
   `pairing_left`), `{"type":"nav","action":"up|down|left|right|a|b|x|y|l1|r1|start|select|home","pad":1}`,

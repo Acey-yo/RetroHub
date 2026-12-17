@@ -433,9 +433,10 @@ def stop_running() -> None:
         pass
     pid_file.unlink(missing_ok=True)
     app = str(winenv.APP).replace("'", "''")
+    # nicht sich selbst und nicht den Deinstaller (unins000.exe liegt auch im Programmordner)
     script = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{app}\\*' "
-              f"-and $_.ProcessId -ne {os.getpid()} }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force "
-              f"-ErrorAction SilentlyContinue }}")
+              f"-and $_.ProcessId -ne {os.getpid()} -and $_.Name -notlike 'unins*' }} | "
+              f"ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}")
     run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
     time.sleep(1)
 
