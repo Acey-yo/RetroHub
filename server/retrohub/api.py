@@ -1184,6 +1184,16 @@ for _name in ("admin", "couch", "shared"):
         app.mount(f"/{_name}", StaticFiles(directory=_dir, html=True), name=_name)
 
 
+@app.exception_handler(Exception)
+async def _unexpected(request: Request, exc: Exception):
+    """Unerwarteter Fehler: Grund mitschicken, damit Oberfläche und App mehr zeigen als „Internal Server Error“."""
+    # (den Traceback schreibt uvicorn ohnehin ins Log)
+    msg = str(exc) or exc.__class__.__name__
+    if isinstance(exc, PermissionError):
+        msg = f"Kein Zugriff: {exc.filename or msg} – RetroHub-Installer erneut ausführen"
+    return JSONResponse({"detail": f"Interner Fehler: {msg}"}, status_code=500)
+
+
 @app.exception_handler(SunshineError)
 async def sunshine_error(_: Request, exc: SunshineError):
     return JSONResponse({"detail": str(exc)}, status_code=502)

@@ -243,7 +243,7 @@ async def setup_page():
 
 @app.get("/player/api/state")
 async def state():
-    return {"server": player.server, "local": player.local, "moonlight": MOONLIGHT.is_file()}
+    return {"server": player.server, "local": player.local, "moonlight": plat.is_file(MOONLIGHT)}
 
 
 async def _probe(c: httpx.AsyncClient, address: str) -> dict | None:
@@ -315,12 +315,14 @@ async def launch(request: Request):
     if player.local:
         body["mode"] = "stream"  # Server auf diesem PC: Spiel direkt hier starten
     else:
-        if not MOONLIGHT.is_file():
-            return _err(409, "Moonlight fehlt – RetroHub-Installer erneut ausführen.")
+        if not plat.is_file(MOONLIGHT):
+            return _err(409, "Moonlight fehlt oder ist nicht lesbar – RetroHub-Installer erneut ausführen.")
         try:
             await asyncio.to_thread(player.ensure_paired, host)
         except PairError as exc:
             return _err(409, str(exc))
+        except OSError as exc:
+            return _err(500, f"Moonlight startet nicht: {exc}")
         body["mode"] = "app"
     try:
         r = await client().post("/api/launch", json=body)
@@ -335,7 +337,10 @@ async def launch(request: Request):
             data["player"] = "local"
         else:
             app_name = (data.get("moonlight") or {}).get("app_name") or "RetroHub"
-            await asyncio.to_thread(player.start_stream, host, app_name)
+            try:
+                await asyncio.to_thread(player.start_stream, host, app_name)
+            except OSError as exc:
+                return _err(500, f"Moonlight startet nicht: {exc}")
             data["player"] = "moonlight"
     return JSONResponse(data, status_code=r.status_code)
 
@@ -386,6 +391,15 @@ async def ws(websocket: WebSocket):
         await websocket.close()
     except (RuntimeError, WebSocketDisconnect):
         pass
+
+
+@app.exception_handler(Exception)
+async def _unexpected(request: Request, exc: Exception):
+    """Grund mitschicken statt nur „Internal Server Error“ (Traceback steht im player.log)."""
+    msg = str(exc) or exc.__class__.__name__
+    if isinstance(exc, PermissionError):
+        msg = f"Kein Zugriff: {exc.filename or msg} – RetroHub-Installer erneut ausführen"
+    return JSONResponse({"detail": f"Interner Fehler: {msg}"}, status_code=500)
 
 
 # Oberfläche aus dem installierten Ordner (passt immer zum Player)

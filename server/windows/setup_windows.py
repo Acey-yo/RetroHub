@@ -154,6 +154,18 @@ def fetch_text(url: str) -> str:
 
 
 # ---------------------------------------------------------------- Schritte
+def reset_rights(path: Path) -> None:
+    """Rechte vom übergeordneten Ordner übernehmen.
+
+    Python legt Temp-Ordner nur für Administratoren lesbar an. Was von dort verschoben wird, behält diese
+    Rechte – dann sieht der angemeldete Benutzer RetroArch/Moonlight nicht („Zugriff verweigert“).
+    Repariert auch Installationen von 0.7.0."""
+    if path.exists():
+        res = run(["icacls", str(path), "/reset", "/T", "/C", "/Q"])
+        if res.returncode != 0:
+            warn(f"Rechte für {path} nicht zurückgesetzt: {res.stderr.strip()[:200]}")
+
+
 def make_folders(root: Path, set_rights: bool = True) -> None:
     from retrohub.systems import SYSTEMS
     step(f"Ordner anlegen in {root}")
@@ -273,17 +285,21 @@ def install_retroarch(data: Path, tmp: Path, force: bool) -> None:
     version = latest_retroarch()
     archive = download(f"{BUILDBOT}/stable/{version}/windows/x86_64/RetroArch.7z", tmp / "RetroArch.7z",
                        f"RetroArch {version}")
-    out = tmp / "retroarch"
+    # Direkt neben dem Ziel entpacken (nicht im Temp-Ordner), damit die Dateien die Rechte von data erben
+    out = data / "retroarch-app.neu"
     shutil.rmtree(out, ignore_errors=True)
     print("    entpacken …", flush=True)
     res = run([str(sz), "x", "-y", f"-o{out}", str(archive)])
     exe = next(out.rglob("retroarch.exe"), None)
     if res.returncode != 0 or not exe:
+        shutil.rmtree(out, ignore_errors=True)
         warn(f"RetroArch ließ sich nicht entpacken ({res.returncode})")
         return
     if target.exists():
         shutil.rmtree(target, ignore_errors=True)
     shutil.move(str(exe.parent), str(target))
+    shutil.rmtree(out, ignore_errors=True)
+    reset_rights(target)
     ok(f"RetroArch {version} in {target}")
 
 
@@ -361,19 +377,23 @@ def install_moonlight(tmp: Path, force: bool = False) -> None:
                    if re.fullmatch(r"MoonlightPortable-x64-[\d.]+\.zip", a.get("name", "")))
     except (urllib.error.URLError, OSError, ValueError, StopIteration):
         pass  # GitHub-API-Limit o. Ä.: bekannte Version nehmen
+    out = winenv.APP / "moonlight.neu"   # neben dem Ziel entpacken, damit die Rechte stimmen
     try:
         z = download(url, tmp / "moonlight.zip", "Moonlight")
-        out = tmp / "moonlight"
+        shutil.rmtree(out, ignore_errors=True)
         with zipfile.ZipFile(z) as zf:
             zf.extractall(out)
         exe = next(out.rglob("Moonlight.exe"))
     except (RuntimeError, zipfile.BadZipFile, StopIteration) as exc:
+        shutil.rmtree(out, ignore_errors=True)
         warn(f"Moonlight nicht installiert ({exc}) – Spielen von einem anderen Server geht dann nicht")
         return
     # Ohne portable.dat speichert Moonlight Kopplung und Einstellungen je Benutzer (Programme ist schreibgeschützt)
     (exe.parent / "portable.dat").unlink(missing_ok=True)
     shutil.rmtree(target, ignore_errors=True)
     shutil.move(str(exe.parent), str(target))
+    shutil.rmtree(out, ignore_errors=True)
+    reset_rights(target)
     ok(f"installiert ({url.rsplit('/', 1)[-1]})")
 
 
@@ -539,6 +559,9 @@ def main() -> int:
         if "player" in components and not args.skip_downloads and not args.update:
             install_moonlight(tmp)
     if not args.update:
+        # Ordner aus 0.7.0 reparieren (dort aus dem Temp-Ordner verschoben, nur für Admins lesbar)
+        for p in (data / "retroarch-app", winenv.APP / "moonlight"):
+            reset_rights(p)
         firewall(ports=server)
 
     print("\nFertig." if not warnings else f"\nFertig – mit {len(warnings)} Hinweis(en):")

@@ -20,6 +20,18 @@ function Section([string]$t) { Write-Host "`n=== $t" -ForegroundColor Cyan }
 function Tail([string]$path, [int]$n = 40) {
     if (Test-Path $path) { Write-Host "--- $path"; Get-Content $path -Tail $n } else { Write-Host "--- $path fehlt" }
 }
+# Der Test läuft als Administrator – RetroHub später als normaler Benutzer. Also prüfen, dass
+# "Benutzer" die Programme lesen dürfen (0.7.0: aus dem Temp-Ordner verschoben, nur für Admins lesbar).
+function UsersCanRead([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return $false }
+    foreach ($r in (Get-Acl -LiteralPath $path).Access) {
+        try { $sid = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { continue }
+        if ($sid -in @("S-1-5-32-545", "S-1-5-11", "S-1-1-0") -and $r.AccessControlType -eq "Allow" -and
+            ($r.FileSystemRights -band [Security.AccessControl.FileSystemRights]::ReadData)) { return $true }
+    }
+    return $false
+}
+
 function Wait-Api([int]$seconds = 90) {
     for ($i = 0; $i -lt $seconds; $i++) {
         try { return Invoke-RestMethod "$api/api/info" -TimeoutSec 3 } catch { Start-Sleep 1 }
@@ -55,6 +67,9 @@ Check "ViGEmBus-Treiber" ((sc.exe query ViGEmBus | Out-String) -match "STATE") -
 Check "Sunshine" (Test-Path "$env:ProgramFiles\Sunshine\sunshine.exe") -Soft
 Check "Moonlight (für 'RetroHub spielen')" (Test-Path "$app\moonlight\Moonlight.exe")
 Check "Kein portable.dat (Einstellungen je Benutzer)" (-not (Test-Path "$app\moonlight\portable.dat"))
+Check "Benutzer dürfen RetroArch lesen" (UsersCanRead "$root\data\retroarch-app\retroarch.exe")
+Check "Benutzer dürfen Moonlight lesen" (UsersCanRead "$app\moonlight\Moonlight.exe")
+Check "Benutzer dürfen Cores lesen" (UsersCanRead "$root\data\cores\mesen_libretro.dll")
 Check "Startmenü 'RetroHub spielen'" (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RetroHub\RetroHub spielen.lnk")
 
 # ------------------------------------------------------------------ Testspiel (selbst gebaut, frei)

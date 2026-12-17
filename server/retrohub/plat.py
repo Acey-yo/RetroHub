@@ -32,9 +32,17 @@ def default_run_dir(data_dir: Path) -> Path:
 
 
 # ---------------------------------------------------------------- Programme
+def is_file(p) -> bool:
+    """Wie Path.is_file(), aber ohne Ausnahme, wenn Windows den Zugriff verweigert."""
+    try:
+        return bool(p) and Path(p).is_file()
+    except OSError:
+        return False
+
+
 def _first_file(candidates) -> str | None:
     for c in candidates:
-        if c and Path(c).is_file():
+        if is_file(c):
             return str(c)
     return None
 
@@ -46,7 +54,7 @@ def retroarch_dir(data_dir: Path) -> Path:
 
 def find_retroarch(data_dir: Path) -> str | None:
     env = os.environ.get("RETROHUB_RETROARCH")
-    if env and Path(env).is_file():
+    if is_file(env):
         return env
     if WINDOWS:
         pf = os.environ.get("ProgramFiles", r"C:\Program Files")
