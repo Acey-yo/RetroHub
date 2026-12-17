@@ -35,6 +35,8 @@ import winenv  # noqa: E402
 
 sys.path.insert(0, str(winenv.SERVER))
 
+from retrohub import plat  # noqa: E402
+
 BUILDBOT = "https://buildbot.libretro.com"
 RETROARCH_FALLBACK = "1.22.2"
 VIGEM_URL = "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe"
@@ -160,10 +162,23 @@ def reset_rights(path: Path) -> None:
     Python legt Temp-Ordner nur für Administratoren lesbar an. Was von dort verschoben wird, behält diese
     Rechte – dann sieht der angemeldete Benutzer RetroArch/Moonlight nicht („Zugriff verweigert“).
     Repariert auch Installationen von 0.7.0."""
-    if path.exists():
+    try:
+        if not path.exists():
+            return
+    except OSError:
+        pass
+    res = run(["icacls", str(path), "/reset", "/T", "/C", "/Q"])
+    if res.returncode != 0:
+        # So gesperrt, dass auch Administratoren nichts ändern dürfen: Besitz übernehmen, dann zurücksetzen.
+        # /D will die Antwort in der Sprache von Windows (Y, J, O, S …)
+        for yes in ("Y", "J", "O", "S"):
+            if run(["takeown", "/F", str(path), "/R", "/A", "/D", yes]).returncode == 0:
+                break
         res = run(["icacls", str(path), "/reset", "/T", "/C", "/Q"])
-        if res.returncode != 0:
-            warn(f"Rechte für {path} nicht zurückgesetzt: {res.stderr.strip()[:200]}")
+    if res.returncode == 0:
+        ok(f"Zugriffsrechte für {path.name} in Ordnung")
+    else:
+        warn(f"Rechte für {path} nicht zurückgesetzt: {(res.stdout + res.stderr).strip()[:200]}")
 
 
 def make_folders(root: Path, set_rights: bool = True) -> None:
@@ -275,7 +290,7 @@ def seven_zip() -> Path | None:
 def install_retroarch(data: Path, tmp: Path, force: bool) -> None:
     step("RetroArch (Emulator-Oberfläche)")
     target = data / "retroarch-app"
-    if (target / "retroarch.exe").is_file() and not force:
+    if plat.is_file(target / "retroarch.exe") and not force:
         ok("schon vorhanden")
         return
     sz = seven_zip()
@@ -367,7 +382,7 @@ def install_adb(tmp: Path) -> None:
 def install_moonlight(tmp: Path, force: bool = False) -> None:
     step("Moonlight (Spiele vom RetroHub-Server auf diesem PC streamen)")
     target = winenv.APP / "moonlight"
-    if (target / "Moonlight.exe").is_file() and not force:
+    if plat.is_file(target / "Moonlight.exe") and not force:
         ok("schon vorhanden")
         return
     url = MOONLIGHT_FALLBACK
@@ -534,6 +549,12 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="retrohub-") as t:
         tmp = Path(t)
+        if not args.update:
+            # Ordner aus 0.7.0 reparieren (dort aus dem Temp-Ordner verschoben, nur für Admins lesbar) –
+            # vor den Prüfungen „schon vorhanden?“, die sonst an „Zugriff verweigert“ scheitern
+            step("Zugriffsrechte prüfen")
+            for p in (data / "retroarch-app", winenv.APP / "moonlight"):
+                reset_rights(p)
         if server:
             make_folders(root, set_rights=not args.update)
             env = winenv.read_env(env_path)
@@ -559,9 +580,6 @@ def main() -> int:
         if "player" in components and not args.skip_downloads and not args.update:
             install_moonlight(tmp)
     if not args.update:
-        # Ordner aus 0.7.0 reparieren (dort aus dem Temp-Ordner verschoben, nur für Admins lesbar)
-        for p in (data / "retroarch-app", winenv.APP / "moonlight"):
-            reset_rights(p)
         firewall(ports=server)
 
     print("\nFertig." if not warnings else f"\nFertig – mit {len(warnings)} Hinweis(en):")
